@@ -1,0 +1,5 @@
+scenario,frames_per_day,payload_kb,storage_gb_per_camera_day,storage_gb_per_camera_30days,uplink_seconds_per_frame_at_5Mbps,duty_cycle_share_vs_continuous_pct
+"Keyframe every 10 s, 8 h patrol/day (2,880 frames)",2880,385.2,1.1359,34.08,0.63,0.1111
+"Keyframe every 30 s, 8 h patrol/day (960 frames)",960,385.2,0.3786,11.36,0.63,0.037
+"Event-triggered, 200 frames/day",200,385.2,0.0789,2.37,0.63,0.0077
+"Continuous 30 FPS, 8 h/day (864,000 frames)",864000,385.2,340.7591,10222.77,0.63,33.3333

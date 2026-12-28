@@ -1,0 +1,15 @@
+{
+  "cpu": "AMD Ryzen 7 7435HS",
+  "logical_cores": 16,
+  "ram_total_gb": 8.4,
+  "os": "Windows-11-10.0.26300-SP0",
+  "python": "3.14.2",
+  "numpy": "2.5.4",
+  "opencv": "5.1.0",
+  "cv2_default_threads": 16,
+  "cv2_optimized": true,
+  "opencv_build": "Concurrency",
+  "test_image": "02_Dataset/Strong_Sunlight/sun_01_sepat_beach_4.jpg",
+  "warmup_runs": 2,
+  "timed_runs": 15
+}

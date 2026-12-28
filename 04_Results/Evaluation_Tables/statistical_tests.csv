@@ -1,0 +1,56 @@
+metric,test,comparison,statistic,p_value,p_holm,n,median_diff,effect_note
+rms_contrast,Friedman,all 4 methods,44.58,1.13637e-09,,20,,omnibus
+rms_contrast,Wilcoxon signed-rank,CLAHE vs GHE,2,5.72205e-06,1.71661e-05,20,-19.0159,median difference (first - second)
+rms_contrast,Wilcoxon signed-rank,CLAHE vs MSRCR,7,3.62396e-05,7.24792e-05,20,11.3325,median difference (first - second)
+rms_contrast,Wilcoxon signed-rank,CLAHE vs AGC,14,0.000209808,0.000209808,20,-12.0201,median difference (first - second)
+rms_contrast,Wilcoxon signed-rank,MSRCR vs AGC,0,1.90735e-06,7.62939e-06,20,-18.8411,median difference (first - second)
+entropy,Friedman,all 4 methods,44.82,1.01046e-09,,20,,omnibus
+entropy,Wilcoxon signed-rank,CLAHE vs GHE,61,0.105398,0.105398,20,0.0585349,median difference (first - second)
+entropy,Wilcoxon signed-rank,CLAHE vs MSRCR,1,3.8147e-06,1.52588e-05,20,0.822518,median difference (first - second)
+entropy,Wilcoxon signed-rank,CLAHE vs AGC,4,1.33514e-05,4.00543e-05,20,0.486845,median difference (first - second)
+entropy,Wilcoxon signed-rank,MSRCR vs AGC,10,8.2016e-05,0.000164032,20,-0.503468,median difference (first - second)
+ssim,Friedman,all 4 methods,26.46,7.63993e-06,,20,,omnibus
+ssim,Wilcoxon signed-rank,CLAHE vs GHE,36,0.00830841,0.0166168,20,0.0932025,median difference (first - second)
+ssim,Wilcoxon signed-rank,CLAHE vs MSRCR,77,0.311794,0.311794,20,0.0148123,median difference (first - second)
+ssim,Wilcoxon signed-rank,CLAHE vs AGC,1,3.8147e-06,1.52588e-05,20,-0.069956,median difference (first - second)
+ssim,Wilcoxon signed-rank,MSRCR vs AGC,4,1.33514e-05,4.00543e-05,20,-0.0870431,median difference (first - second)
+brightness,Friedman,all 4 methods,48.3,1.83836e-10,,20,,omnibus
+brightness,Wilcoxon signed-rank,CLAHE vs GHE,18,0.000482559,0.000965118,20,19.1169,median difference (first - second)
+brightness,Wilcoxon signed-rank,CLAHE vs MSRCR,0,1.90735e-06,7.62939e-06,20,-47.4244,median difference (first - second)
+brightness,Wilcoxon signed-rank,CLAHE vs AGC,0,1.90735e-06,7.62939e-06,20,-42.7825,median difference (first - second)
+brightness,Wilcoxon signed-rank,MSRCR vs AGC,80,0.368277,0.368277,20,1.89752,median difference (first - second)
+highlight_clip_pct,Friedman,all 4 methods,36.42,6.10346e-08,,20,,omnibus
+highlight_clip_pct,Wilcoxon signed-rank,CLAHE vs GHE,32,0.00485992,0.00971985,20,-1.15538,median difference (first - second)
+highlight_clip_pct,Wilcoxon signed-rank,CLAHE vs MSRCR,57,0.0758514,0.0758514,20,-1.12939,median difference (first - second)
+highlight_clip_pct,Wilcoxon signed-rank,CLAHE vs AGC,0,1.90735e-06,7.62939e-06,20,-4.32585,median difference (first - second)
+highlight_clip_pct,Wilcoxon signed-rank,MSRCR vs AGC,14,0.000209808,0.000629425,20,-3.04552,median difference (first - second)
+shadow_clip_pct,Friedman,all 4 methods,41.8643,4.28712e-09,,20,,omnibus
+shadow_clip_pct,Wilcoxon signed-rank,CLAHE vs GHE,0,1.90735e-06,7.62939e-06,20,-0.991916,median difference (first - second)
+shadow_clip_pct,Wilcoxon signed-rank,CLAHE vs MSRCR,0,1.90735e-06,7.62939e-06,20,-0.831,median difference (first - second)
+shadow_clip_pct,Wilcoxon signed-rank,CLAHE vs AGC,94,0.701181,0.701181,20,0.000488281,median difference (first - second)
+shadow_clip_pct,Wilcoxon signed-rank,MSRCR vs AGC,22,0.00101662,0.00203323,20,0.801649,median difference (first - second)
+sharpness_grad,Friedman,all 4 methods,22.62,4.84595e-05,,20,,omnibus
+sharpness_grad,Wilcoxon signed-rank,CLAHE vs GHE,75,0.277355,0.55471,20,1.29092,median difference (first - second)
+sharpness_grad,Wilcoxon signed-rank,CLAHE vs MSRCR,12,0.000133514,0.000400543,20,2.6548,median difference (first - second)
+sharpness_grad,Wilcoxon signed-rank,CLAHE vs AGC,0,1.90735e-06,7.62939e-06,20,3.3527,median difference (first - second)
+sharpness_grad,Wilcoxon signed-rank,MSRCR vs AGC,86,0.498009,0.55471,20,0.183357,median difference (first - second)
+shadow_lift,Friedman,all 4 methods,35.7789,8.33912e-08,,19,,omnibus
+shadow_lift,Wilcoxon signed-rank,CLAHE vs GHE,5,3.8147e-05,0.000152588,19,18.3601,median difference (first - second)
+shadow_lift,Wilcoxon signed-rank,CLAHE vs MSRCR,10,0.000164032,0.000492096,19,-26.8363,median difference (first - second)
+shadow_lift,Wilcoxon signed-rank,CLAHE vs AGC,83,0.650749,0.650749,19,-2.276,median difference (first - second)
+shadow_lift,Wilcoxon signed-rank,MSRCR vs AGC,20,0.00141144,0.00282288,19,25.4316,median difference (first - second)
+highlight_recovery_pp,Friedman,all 4 methods,36.42,6.10346e-08,,20,,omnibus
+highlight_recovery_pp,Wilcoxon signed-rank,CLAHE vs GHE,32,0.00485992,0.00971985,20,1.15538,median difference (first - second)
+highlight_recovery_pp,Wilcoxon signed-rank,CLAHE vs MSRCR,57,0.0758514,0.0758514,20,1.12939,median difference (first - second)
+highlight_recovery_pp,Wilcoxon signed-rank,CLAHE vs AGC,0,1.90735e-06,7.62939e-06,20,4.32585,median difference (first - second)
+highlight_recovery_pp,Wilcoxon signed-rank,MSRCR vs AGC,14,0.000209808,0.000629425,20,3.04552,median difference (first - second)
+colour_shift_ab,Friedman,all 4 methods,53.52,1.42029e-11,,20,,omnibus
+colour_shift_ab,Wilcoxon signed-rank,CLAHE vs GHE,17,0.000394821,0.000394821,20,-0.236743,median difference (first - second)
+colour_shift_ab,Wilcoxon signed-rank,CLAHE vs MSRCR,0,1.90735e-06,7.62939e-06,20,-9.17579,median difference (first - second)
+colour_shift_ab,Wilcoxon signed-rank,CLAHE vs AGC,0,1.90735e-06,7.62939e-06,20,-0.887927,median difference (first - second)
+colour_shift_ab,Wilcoxon signed-rank,MSRCR vs AGC,0,1.90735e-06,7.62939e-06,20,8.1198,median difference (first - second)
+colourfulness,Friedman,all 4 methods,34.02,1.96202e-07,,20,,omnibus
+colourfulness,Wilcoxon signed-rank,CLAHE vs GHE,20,0.000707626,0.00141525,20,0.916677,median difference (first - second)
+colourfulness,Wilcoxon signed-rank,CLAHE vs MSRCR,4,1.33514e-05,4.00543e-05,20,18.096,median difference (first - second)
+colourfulness,Wilcoxon signed-rank,CLAHE vs AGC,73,0.245487,0.245487,20,0.44578,median difference (first - second)
+colourfulness,Wilcoxon signed-rank,MSRCR vs AGC,3,9.53674e-06,3.8147e-05,20,-16.8395,median difference (first - second)

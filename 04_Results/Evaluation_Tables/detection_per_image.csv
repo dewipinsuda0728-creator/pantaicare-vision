@@ -1,0 +1,71 @@
+image_id,method,n_det_primary,n_det_high,n_det_floor,mean_conf_primary,max_conf,sum_conf_primary,n_new_vs_original,n_lost_vs_original,classes_primary,yolo_ms_cpu
+litter_01_tenerife_pollution,Original,12,7,23,0.3876,0.7485,4.6513,0,0,cap_lid:1; other:11,129.6000
+litter_01_tenerife_pollution,GHE,15,9,34,0.4076,0.8212,6.1136,3,0,cap_lid:1; other:14,107.6000
+litter_01_tenerife_pollution,CLAHE,14,9,27,0.4215,0.8233,5.9011,3,1,cap_lid:1; other:13,103.3000
+litter_01_tenerife_pollution,MSRCR,8,6,16,0.3884,0.7759,3.1069,3,7,bottle:1; paper_carton:1; cup:1; other:5,104.3000
+litter_01_tenerife_pollution,AGC,5,3,16,0.5457,0.8417,2.7287,0,7,cap_lid:1; other:4,103.3000
+litter_02_plastic_debris_strewn,Original,9,9,16,0.5913,0.8881,5.3214,0,0,bottle:3; cap_lid:3; cup:2; other:1,118.7000
+litter_02_plastic_debris_strewn,GHE,7,4,18,0.4788,0.8462,3.3513,3,5,bottle:1; can:3; cap_lid:2; other:1,102.0000
+litter_02_plastic_debris_strewn,CLAHE,8,5,17,0.4855,0.8539,3.8842,2,3,bottle:1; can:3; cap_lid:3; cup:1,118.7000
+litter_02_plastic_debris_strewn,MSRCR,6,5,13,0.5534,0.8002,3.3206,2,5,can:2; cap_lid:2; cup:2,116.5000
+litter_02_plastic_debris_strewn,AGC,10,8,13,0.4645,0.8835,4.6448,1,0,bottle:3; can:1; cap_lid:3; cup:2; other:1,100.3000
+litter_03_single_cup_bantayan,Original,1,1,1,0.8467,0.8467,0.8467,0,0,other:1,109.9000
+litter_03_single_cup_bantayan,GHE,1,1,1,0.7176,0.7176,0.7176,0,0,other:1,105.9000
+litter_03_single_cup_bantayan,CLAHE,1,1,1,0.7194,0.7194,0.7194,0,0,other:1,104.4000
+litter_03_single_cup_bantayan,MSRCR,1,1,1,0.9518,0.9518,0.9518,0,0,other:1,103.1000
+litter_03_single_cup_bantayan,AGC,1,1,1,0.8919,0.8919,0.8919,0,0,other:1,102.0000
+litter_04_two_cups_bantayan,Original,1,1,1,0.9250,0.9250,0.9250,0,0,other:1,117.8000
+litter_04_two_cups_bantayan,GHE,2,1,2,0.5384,0.8222,1.0768,1,0,other:2,101.7000
+litter_04_two_cups_bantayan,CLAHE,1,1,1,0.8460,0.8460,0.8460,0,0,other:1,103.9000
+litter_04_two_cups_bantayan,MSRCR,1,1,1,0.9213,0.9213,0.9213,0,0,other:1,105.8000
+litter_04_two_cups_bantayan,AGC,1,1,1,0.9000,0.9000,0.9000,0,0,other:1,108.7000
+litter_05_kanapou_pollution,Original,2,1,11,0.2638,0.3060,0.5276,0,0,other:2,121.6000
+litter_05_kanapou_pollution,GHE,0,0,5,,0.1492,0.0000,0,2,,109.0000
+litter_05_kanapou_pollution,CLAHE,1,0,8,0.2085,0.2085,0.2085,0,1,other:1,102.1000
+litter_05_kanapou_pollution,MSRCR,2,2,8,0.4576,0.5586,0.9152,2,2,bottle:1; other:1,99.3000
+litter_05_kanapou_pollution,AGC,2,1,10,0.2909,0.3363,0.5819,1,1,bottle:1; other:1,99.0000
+litter_06_lovina_beach_waste,Original,5,4,14,0.5350,0.8672,2.6752,0,0,bottle:1; plastic_bag_wrapper:2; other:2,111.0000
+litter_06_lovina_beach_waste,GHE,11,6,18,0.4353,0.8482,4.7887,6,0,bottle:4; plastic_bag_wrapper:1; other:6,104.5000
+litter_06_lovina_beach_waste,CLAHE,10,9,26,0.5536,0.8934,5.5361,6,1,bottle:1; plastic_bag_wrapper:1; other:8,109.9000
+litter_06_lovina_beach_waste,MSRCR,5,2,9,0.4066,0.8454,2.0331,2,2,bottle:1; plastic_bag_wrapper:2; other:2,103.6000
+litter_06_lovina_beach_waste,AGC,4,3,12,0.6633,0.8889,2.6534,0,1,plastic_bag_wrapper:2; other:2,110.1000
+litter_07_marine_debris_pile,Original,3,2,4,0.5505,0.9439,1.6516,0,0,bottle:1; plastic_bag_wrapper:1; other:1,117.7000
+litter_07_marine_debris_pile,GHE,2,2,5,0.6880,0.9402,1.3759,0,1,bottle:1; plastic_bag_wrapper:1,104.5000
+litter_07_marine_debris_pile,CLAHE,2,2,2,0.7754,0.9418,1.5507,0,1,bottle:1; plastic_bag_wrapper:1,107.2000
+litter_07_marine_debris_pile,MSRCR,4,2,7,0.3851,0.7205,1.5405,2,1,bottle:1; can:1; paper_carton:1; cap_lid:1,106.4000
+litter_07_marine_debris_pile,AGC,3,2,5,0.4889,0.8852,1.4668,1,1,bottle:1; plastic_bag_wrapper:1; paper_carton:1,105.5000
+litter_08_puruih_rubbish,Original,0,0,1,,0.1161,0.0000,0,0,,107.2000
+litter_08_puruih_rubbish,GHE,0,0,2,,0.1317,0.0000,0,0,,103.9000
+litter_08_puruih_rubbish,CLAHE,0,0,2,,0.1148,0.0000,0,0,,103.0000
+litter_08_puruih_rubbish,MSRCR,0,0,2,,0.1616,0.0000,0,0,,100.3000
+litter_08_puruih_rubbish,AGC,0,0,2,,0.0769,0.0000,0,0,,103.0000
+litter_09_belize_drum,Original,2,2,2,0.6697,0.9152,1.3394,0,0,paper_carton:1; other:1,105.6000
+litter_09_belize_drum,GHE,1,1,2,0.9124,0.9124,0.9124,0,1,other:1,109.8000
+litter_09_belize_drum,CLAHE,2,2,2,0.7145,0.9265,1.4290,0,0,paper_carton:1; other:1,104.9000
+litter_09_belize_drum,MSRCR,1,1,4,0.8904,0.8904,0.8904,1,2,other:1,100.5000
+litter_09_belize_drum,AGC,2,2,3,0.6447,0.8861,1.2894,0,0,paper_carton:1; other:1,103.9000
+litter_10_guihou_pollution,Original,7,5,24,0.3886,0.6282,2.7199,0,0,paper_carton:3; cup:1; other:3,128.1000
+litter_10_guihou_pollution,GHE,7,5,25,0.3461,0.5330,2.4228,1,1,paper_carton:1; cup:1; other:5,102.7000
+litter_10_guihou_pollution,CLAHE,7,4,26,0.3725,0.6077,2.6078,0,0,paper_carton:3; cup:1; other:3,103.6000
+litter_10_guihou_pollution,MSRCR,3,2,16,0.3312,0.3988,0.9937,1,5,other:3,106.8000
+litter_10_guihou_pollution,AGC,8,3,23,0.3403,0.5696,2.7225,2,1,paper_carton:2; cup:1; other:5,114.1000
+litter_11_straw_macro,Original,1,0,2,0.2315,0.2315,0.2315,0,0,plastic_bag_wrapper:1,130.1000
+litter_11_straw_macro,GHE,3,1,3,0.2501,0.3225,0.7503,2,0,bottle:1; can:1; other:1,106.1000
+litter_11_straw_macro,CLAHE,2,1,2,0.3208,0.3535,0.6417,1,0,bottle:1; other:1,100.9000
+litter_11_straw_macro,MSRCR,1,0,2,0.2343,0.2343,0.2343,0,0,can:1,102.9000
+litter_11_straw_macro,AGC,1,1,1,0.4066,0.4066,0.4066,0,0,bottle:1,104.9000
+litter_12_bottles_cup_sand,Original,8,6,11,0.5657,0.8708,4.5258,0,0,bottle:4; plastic_bag_wrapper:1; other:3,221.7000
+litter_12_bottles_cup_sand,GHE,6,5,8,0.5577,0.8778,3.3461,1,3,bottle:4; plastic_bag_wrapper:1; paper_carton:1,113.2000
+litter_12_bottles_cup_sand,CLAHE,8,7,10,0.5686,0.8863,4.5485,2,2,bottle:6; plastic_bag_wrapper:1; other:1,112.7000
+litter_12_bottles_cup_sand,MSRCR,2,1,6,0.3501,0.4663,0.7003,1,7,bottle:1; cup:1,113.4000
+litter_12_bottles_cup_sand,AGC,5,5,9,0.5883,0.8733,2.9413,0,3,bottle:4; plastic_bag_wrapper:1,109.7000
+litter_13_wet_sand_green_bottle,Original,1,0,5,0.2387,0.2387,0.2387,0,0,bottle:1,130.8000
+litter_13_wet_sand_green_bottle,GHE,2,0,4,0.2407,0.2495,0.4815,2,1,bottle:2,112.7000
+litter_13_wet_sand_green_bottle,CLAHE,1,0,2,0.2354,0.2354,0.2354,0,0,bottle:1,102.5000
+litter_13_wet_sand_green_bottle,MSRCR,1,0,6,0.2855,0.2855,0.2855,1,1,bottle:1,102.9000
+litter_13_wet_sand_green_bottle,AGC,0,0,1,,0.1090,0.0000,0,1,,103.1000
+litter_14_wet_sand_white_bottle,Original,2,1,9,0.2889,0.3092,0.5777,0,0,other:2,125.7000
+litter_14_wet_sand_white_bottle,GHE,9,7,21,0.4562,0.8372,4.1061,7,0,bottle:1; plastic_bag_wrapper:2; straw:1; other:5,112.5000
+litter_14_wet_sand_white_bottle,CLAHE,6,6,12,0.4704,0.8145,2.8225,4,0,can:1; paper_carton:1; other:4,108.3000
+litter_14_wet_sand_white_bottle,MSRCR,0,0,4,,0.1239,0.0000,0,2,,104.4000
+litter_14_wet_sand_white_bottle,AGC,3,1,7,0.3240,0.4582,0.9719,1,0,other:3,103.4000
