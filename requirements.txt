@@ -1,0 +1,11 @@
+# PantaiCare Vision — runtime requirements (Streamlit prototype + pipeline scripts)
+streamlit>=1.40
+matplotlib>=3.8
+numpy>=2.0
+opencv-python-headless>=4.9
+pillow>=10.0
+pandas>=2.0
+scipy>=1.11
+scikit-image>=0.22
+psutil>=5.9
+# Optional (YOLO litter detection in the app / notebook): ultralytics>=8.0
