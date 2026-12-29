@@ -1,5 +1,5 @@
 """
-PantaiCare Vision — quantitative image-quality metrics.
+PantaiCare Kuantan — quantitative image-quality metrics.
 
 All metric functions consume RGB uint8 images (H, W, 3) and return plain Python floats.
 Luminance refers to Rec. 709 luma:  Y = 0.2126 R + 0.7152 G + 0.0722 B  (0..255).
