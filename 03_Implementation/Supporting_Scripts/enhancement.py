@@ -1,5 +1,5 @@
 """
-PantaiCare Vision — coastal image enhancement algorithms (Workstream A, BCM3273).
+PantaiCare Kuantan — coastal image enhancement algorithms (Workstream A, BCM3273).
 
 All algorithms share one interface:
     input : RGB uint8 array (H, W, 3)
