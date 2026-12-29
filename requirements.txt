@@ -1,4 +1,4 @@
-# PantaiCare Vision - runtime requirements (Streamlit prototype + pipeline scripts)
+# PantaiCare Kuantan - runtime requirements (Streamlit prototype + pipeline scripts)
 streamlit>=1.40
 matplotlib>=3.8
 numpy>=2.0
