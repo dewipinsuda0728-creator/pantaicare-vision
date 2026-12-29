@@ -689,6 +689,7 @@ elif page == "📊 Dashboard":
         st.markdown("#### Recent reports")
         st.dataframe(df[["id","time","location","waste","status","detections","method"]].head(20), width="stretch", hide_index=True)
 
+
 # --------------------------------------------------------------------------- WORKSTREAM A ENGINE
 elif page == "🔬 Workstream A engine":
     st.markdown("### 🔬 Workstream A — Visual Telemetry & Preprocessing")
@@ -703,6 +704,7 @@ elif page == "🔬 Workstream A engine":
         pick = st.selectbox("Sample image (benchmark + litter set)", labels)
         path = dict((c[0], c[1]) for c in catalogue)[pick]
         rgb = load_rgb_file(path)
+
         mode = st.radio("Mode", ["Single method", "Compare all four"], horizontal=True)
         method = st.selectbox("Method", list(METHODS), index=1)
         params = {}
@@ -721,52 +723,116 @@ elif page == "🔬 Workstream A engine":
         if run:
             if mode == "Single method":
                 out, ms = run_enhance(rgb, method, params)
-                outputs = {method: out}; times = {method: ms}
-                a,b = st.columns(2)
-                a.image(rgb, caption="Original", width="stretch")
-                b.image(out, caption=f"{method} — {ms:.1f} ms (CPU proxy)", width="stretch")
-                m = compute_metrics(rgb, out); om = original_metrics(rgb)
+                outputs = {method: out}
+                times = {method: ms}
+                m = compute_metrics(rgb, out)
+                om = original_metrics(rgb)
+
+                c1, c2 = st.columns(2)
+                c1.image(rgb, caption="Original", width="stretch")
+                c2.image(out, caption=f"{method} — {ms:.1f} ms on this CPU (proxy)", width="stretch")
+
                 k1,k2,k3,k4,k5,k6 = st.columns(6)
                 k1.metric("RMS contrast", f"{m['rms_contrast']:.1f}", f"{m['rms_contrast']-om['rms_contrast']:+.1f}")
-                k2.metric("Entropy", f"{m['entropy']:.2f}", f"{m['entropy']-om['entropy']:+.2f}")
-                k3.metric("SSIM", f"{m['ssim']:.3f}")
+                k2.metric("Entropy (bits)", f"{m['entropy']:.2f}", f"{m['entropy']-om['entropy']:+.2f}")
+                k3.metric("SSIM vs original", f"{m['ssim']:.3f}")
                 k4.metric("Mean luminance", f"{m['brightness']:.1f}", f"{m['brightness']-om['mean_luma']:+.1f}")
-                k5.metric("Shadow lift", f"{m['shadow_lift']:.1f}")
-                k6.metric("Highlight clip %", f"{m['highlight_clip_pct']:.2f}", f"{m['highlight_clip_pct']-om['highlight_clip_pct']:+.2f} pp", delta_color="inverse")
-                st.pyplot(histogram_figure(rgb, outputs), width="stretch")
+                k5.metric("Shadow lift", f"{m['shadow_lift']:.1f}" if pd.notna(m["shadow_lift"]) else "n/a")
+                k6.metric("Blown highlights", f"{m['highlight_clip_pct']:.2f} %", f"{m['highlight_clip_pct']-om['highlight_clip_pct']:+.2f} pp", delta_color="inverse")
+
+                a,b = st.columns([1.15, 1.0])
+                with a:
+                    st.markdown("**Luminance distribution**")
+                    st.pyplot(histogram_figure(rgb, outputs), width="stretch")
+                with b:
+                    st.markdown("**Quality metrics (vs original)**")
+                    disp = pd.DataFrame({
+                        "Original": [om.get(k, np.nan) for k in METRIC_COLS],
+                        method: [m[k] for k in METRIC_COLS],
+                        "Δ": [m[k] - om[k] if pd.notna(om.get(k, np.nan)) else np.nan for k in METRIC_COLS],
+                    }, index=[METRIC_LABEL[k] for k in METRIC_COLS])
+                    st.dataframe(disp.style.format("{:.3f}"), width="stretch", height=372)
+                with st.expander("Method note"):
+                    title, desc = METHOD_INFO[method]
+                    st.markdown(f"**{title}**  \n{desc}")
+
                 if enable_yolo:
                     model, yerr = load_yolo()
+                    st.markdown("---")
+                    st.markdown(f"**YOLO litter detector · confidence ≥ {yconf:.2f}** (TACO-trained YOLO11s; mAP50=0.265 on model card — treat as visibility indicator, not ground truth)")
                     if model is None:
                         st.warning(yerr)
                     else:
-                        yo, n, mc, summ, _ = run_yolo(out, model, yconf)
-                        yo0, n0, mc0, summ0, _ = run_yolo(rgb, model, yconf)
+                        ann_o, n_o, c_o, s_o, labels_o = run_yolo(rgb, model, yconf)
+                        ann_e, n_e, c_e, s_e, labels_e = run_yolo(out, model, yconf)
                         d1,d2 = st.columns(2)
-                        d1.image(yo0, caption=f"Original — {n0} detections ({summ0})", width="stretch")
-                        d2.image(yo, caption=f"{method} — {n} detections ({summ})", width="stretch")
+                        d1.image(ann_o, caption=f"Original — {n_o} detections" + (f", mean conf {c_o:.2f}" if n_o else ""), width="stretch")
+                        d2.image(ann_e, caption=f"{method} — {n_e} detections" + (f", mean conf {c_e:.2f}" if n_e else ""), width="stretch")
+                        det_df = pd.DataFrame([
+                            {"input": "Original", "detections": n_o, "mean_confidence": c_o, "classes": s_o, "class_list": ", ".join(labels_o) if labels_o else "—"},
+                            {"input": method, "detections": n_e, "mean_confidence": c_e, "classes": s_e, "class_list": ", ".join(labels_e) if labels_e else "—"},
+                        ])
+                        st.dataframe(det_df.style.format({"mean_confidence": "{:.3f}"}), width="stretch", hide_index=True)
+
             else:
                 outputs, times = {}, {}
                 for mname in METHODS:
                     outputs[mname], times[mname] = run_enhance(rgb, mname, {})
+                om = original_metrics(rgb)
+
+                # image row
                 cols = st.columns(5)
                 cols[0].image(rgb, caption="Original", width="stretch")
                 for i,mname in enumerate(METHODS, start=1):
-                    cols[i].image(outputs[mname], caption=f"{mname} ({times[mname]:.1f} ms)", width="stretch")
+                    cols[i].image(outputs[mname], caption=f"{mname} · {times[mname]:.1f} ms", width="stretch")
+
+                # metrics table
                 rows = {}
                 for mname in METHODS:
                     mm = compute_metrics(rgb, outputs[mname]); mm["time_ms"]=times[mname]; rows[mname]=mm
-                st.dataframe(pd.DataFrame(rows).T[["rms_contrast","entropy","ssim","brightness","highlight_clip_pct","shadow_lift","colour_shift_ab","time_ms"]]
-                             .rename(columns=METRIC_LABEL).style.format("{:.3f}"), width="stretch")
+                metrics = pd.DataFrame(rows).T
+                table = pd.DataFrame({
+                    "RMS contrast": metrics["rms_contrast"],
+                    "Entropy": metrics["entropy"],
+                    "SSIM": metrics["ssim"],
+                    "Brightness": metrics["brightness"],
+                    "Highlight clip %": metrics["highlight_clip_pct"],
+                    "Shadow lift": metrics["shadow_lift"],
+                    "Colour shift": metrics["colour_shift_ab"],
+                    "Latency ms": metrics["time_ms"],
+                })
+                st.markdown("**Metrics for this image** (compare with the original: RMS contrast "
+                            f"{om['rms_contrast']:.1f}, entropy {om['entropy']:.2f}, brightness {om['mean_luma']:.1f}, "
+                            f"highlights {om['highlight_clip_pct']:.2f} %, shadows {om['shadow_clip_pct']:.2f} %)")
+                st.dataframe(table.style.format("{:.2f}").background_gradient(cmap="YlGnBu", subset=["RMS contrast","Entropy","SSIM"]), width="stretch")
+                st.markdown("**Luminance distribution**")
                 st.pyplot(histogram_figure(rgb, outputs), width="stretch")
+
                 if enable_yolo:
                     model, yerr = load_yolo()
-                    if model is None: st.warning(yerr)
+                    st.markdown("---")
+                    st.markdown(f"**YOLO litter detector across variants · confidence ≥ {yconf:.2f}**")
+                    if model is None:
+                        st.warning(yerr)
                     else:
-                        det_rows=[]
-                        yo0,n0,mc0,s0,_ = run_yolo(rgb, model, yconf); det_rows.append({"variant":"Original","detections":n0,"mean_conf":mc0,"classes":s0})
+                        ann = {"Original": rgb}
+                        rows_det = []
+                        ann_o, n_o, c_o, s_o, labels_o = run_yolo(rgb, model, yconf)
+                        ann["Original"] = ann_o
+                        rows_det.append({"variant": "Original", "detections": n_o, "mean_conf": c_o, "classes": s_o, "class_list": ", ".join(labels_o) if labels_o else "—"})
                         for mname in METHODS:
-                            yo,n,mc,s,_ = run_yolo(outputs[mname], model, yconf); det_rows.append({"variant":mname,"detections":n,"mean_conf":mc,"classes":s})
-                        st.dataframe(pd.DataFrame(det_rows), width="stretch", hide_index=True)
+                            a_img, n, c, s, labels = run_yolo(outputs[mname], model, yconf)
+                            ann[mname] = a_img
+                            rows_det.append({"variant": mname, "detections": n, "mean_conf": c, "classes": s, "class_list": ", ".join(labels) if labels else "—"})
+                        # annotated image row
+                        det_cols = st.columns(5)
+                        det_cols[0].image(ann["Original"], caption=f"Original — {n_o} det.", width="stretch")
+                        for i,mname in enumerate(METHODS, start=1):
+                            r = [x for x in rows_det if x["variant"]==mname][0]
+                            det_cols[i].image(ann[mname], caption=f"{mname} — {r['detections']} det.", width="stretch")
+                        st.markdown("**YOLO detection output (per image/variant)**")
+                        det_df = pd.DataFrame(rows_det)
+                        st.dataframe(det_df.style.format({"mean_conf": "{:.3f}"}), width="stretch", hide_index=True)
 
     with engine_tab2:
         st.markdown("#### Pre-computed benchmark (from 04_Results/Evaluation_Tables)")
