@@ -1,13 +1,14 @@
 """
-PantaiCare Vision — Streamlit prototype (Workstream A, BCM3273).
+PantaiCare Kuantan — Streamlit prototype (BCM3273 Workstream A).
 
 Run from the project root:
     streamlit run 03_Implementation/web_app/app.py
 
-The app works fully offline: four coastal enhancement operators, on-the-fly
-quality metrics, luminance histograms, pre-computed experiment tables/figures
-and, if `ultralytics` + the bundled TACO weights are available, a YOLO11s
-litter-detection demo.
+A user-friendly demo that combines:
+- Proposal flow: report litter -> AI analysis -> location grouping -> 20-report
+  campaign recommendation -> volunteer mission -> certificate.
+- Workstream A engine: GHE / CLAHE / MSRCR / AGC enhancement + YOLO visibility demo.
+All processing is local/demo-only (no real accounts/server).
 """
 from __future__ import annotations
 
@@ -15,6 +16,8 @@ import io
 import os
 import sys
 import time
+import uuid
+from datetime import datetime, date
 from pathlib import Path
 
 import cv2
@@ -24,17 +27,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
-# If this file is executed with plain `python app.py`, explain how to launch
-# this Streamlit app instead of silently doing nothing.
+# If this file is executed with plain `python app.py`, explain how to launch.
 try:
     from streamlit.runtime.scriptrunner import get_script_run_ctx
     _IN_STREAMLIT = get_script_run_ctx() is not None
 except Exception:  # pragma: no cover
     _IN_STREAMLIT = False
 if not _IN_STREAMLIT:
-    import sys as _sys
     print("This is a Streamlit app. Run it with:")
     print("    streamlit run 03_Implementation/web_app/app.py")
     raise SystemExit(0)
@@ -47,7 +48,7 @@ sys.path.insert(0, str(SCRIPTS))
 from enhancement import DEFAULT_PARAMS, METHODS, enhance  # noqa: E402
 from metrics import compute_metrics, original_metrics, to_luma  # noqa: E402
 
-st.set_page_config(page_title="PantaiCare Vision", page_icon="🌊", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="PantaiCare Kuantan", page_icon="🌊", layout="wide", initial_sidebar_state="expanded")
 
 DATASET = ROOT / "02_Dataset"
 TABLES = ROOT / "04_Results" / "Evaluation_Tables"
@@ -57,12 +58,12 @@ CONDITIONS = ["Strong_Sunlight", "Dark_Shadows", "Cloudy", "After_Rain"]
 COND_LABEL = {"Strong_Sunlight": "Strong sunlight", "Dark_Shadows": "Dark shadows",
               "Cloudy": "Cloudy / overcast", "After_Rain": "After rain", "Detection": "Litter detection"}
 METHOD_INFO = {
-    "GHE": ("Global Histogram Equalization — conventional baseline (CIELAB L*)",
-            "One global CDF remaps every pixel with the same monotone function, flattened to a uniform histogram."),
+    "GHE": ("Global Histogram Equalization — baseline (CIELAB L*)",
+            "One global CDF remaps every pixel, flattened to a uniform histogram."),
     "CLAHE": ("CLAHE — proposed primary method (CIELAB L*)",
-              "Local histograms on an 8×8 tile grid, clipped at β and interpolated bilinearly between tile centres."),
+              "Local histograms on an 8×8 tile grid, clipped at β and interpolated bilinearly."),
     "MSRCR": ("MSRCR — Multi-Scale Retinex with Colour Restoration (RGB)",
-              "Three Gaussian surrounds (σ = 15, 80, 250 px) + colour restoration, then a robust 1–99 % stretch."),
+              "Three Gaussian surrounds (σ = 15, 80, 250 px) + colour restoration, then robust 1–99 % stretch."),
     "AGC": ("Adaptive Gamma Correction with weighting distribution (CIELAB L*)",
             "Huang et al. (2013): weighted histogram CDF → per-tone γ(x), applied through a 256-entry LUT."),
 }
@@ -76,33 +77,42 @@ METRIC_LABEL = {
     "colourfulness": "Colourfulness", "time_ms": "Latency (ms)",
 }
 
+BEACH_LOCATIONS = [
+    "Pantai Sepat - Area A (Pilot)",
+    "Pantai Sepat - Area B (Pilot)",
+    "Pantai Sepat - Area C (Pilot)",
+    "Teluk Cempedak Esplanade",
+    "Kuantan Waterfront / Lestari Riverfront",
+    "Pusat Bandaraya Kuantan",
+]
+WASTE_TYPES = ["Plastic bottle", "Food packaging", "Plastic bag", "Disposable cup", "Can/tin", "Other litter"]
+REPORT_THRESHOLD = 20
+
 st.markdown("""
 <style>
-  .block-container {padding-top: 1.6rem; padding-bottom: 2rem;}
-  h1, h2, h3 {letter-spacing: -0.01em;}
+  .block-container {padding-top: 1.2rem; padding-bottom: 2rem;}
   .pcv-hero {background: linear-gradient(120deg, #063b45 0%, #0b6e7f 55%, #d9a441 100%);
-             padding: 1.15rem 1.4rem; border-radius: 14px; color: #ffffff; margin-bottom: 1rem;}
+             padding: 1.1rem 1.3rem; border-radius: 14px; color: #ffffff; margin-bottom: 1rem;}
   .pcv-hero h1 {color: #ffffff; font-size: 2.0rem; margin: 0 0 .2rem 0;}
-  .pcv-hero p {margin: 0; opacity: .92; font-size: .96rem;}
+  .pcv-hero p {margin: 0; opacity: .95; font-size: .95rem;}
   .pcv-chip {display:inline-block; background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.35);
              border-radius:999px; padding:.12rem .6rem; margin:.35rem .3rem 0 0; font-size:.76rem;}
-  .stTabs [data-baseweb="tab"] {font-weight: 600;}
+  .small-note {font-size:0.86rem; color:#4b5563;}
   div[data-testid="stMetric"] {background: #f4f8f9; border: 1px solid #dbe7ea; border-radius: 10px; padding: .55rem .7rem;}
 </style>
 """, unsafe_allow_html=True)
 
 st.markdown("""
 <div class="pcv-hero">
-  <h1>🌊 PantaiCare Vision</h1>
-  <p>Coastal image enhancement for AI-based beach-litter detection · Workstream A (Visual Telemetry &amp; Preprocessing)</p>
+  <h1>🌊 PantaiCare Kuantan</h1>
+  <p>AI-powered beach cleanliness reporting &amp; volunteer mobilisation — with a Workstream A coastal image-enhancement engine.</p>
   <span class="pcv-chip">BCM3273 Multimedia Data Processing</span>
-  <span class="pcv-chip">Pilot: Pantai Sepat, Kuantan</span>
-  <span class="pcv-chip">Corridors: Teluk Cempedak Esplanade · Kuantan Waterfront · Pusat Bandaraya Kuantan</span>
+  <span class="pcv-chip">Pilot: Pantai Sepat</span>
+  <span class="pcv-chip">Corridors: Teluk Cempedak · Kuantan Waterfront · Pusat Bandaraya Kuantan</span>
   <span class="pcv-chip">GHE · CLAHE · MSRCR · AGC</span>
-  <span class="pcv-chip">Offline, CPU-only prototype</span>
+  <span class="pcv-chip">Local demo (no real server)</span>
 </div>
 """, unsafe_allow_html=True)
-
 
 # --------------------------------------------------------------------------- helpers
 @st.cache_data(show_spinner=False)
@@ -116,12 +126,14 @@ def load_rgb_file(path_str: str) -> np.ndarray:
 def sample_catalogue():
     rows = []
     for cond in CONDITIONS:
-        for f in sorted((DATASET / cond).glob("*.jpg")):
-            rows.append((f"{COND_LABEL[cond]} · {f.stem}", str(f)))
+        folder = DATASET / cond
+        if folder.exists():
+            for f in sorted(folder.glob("*.jpg")):
+                rows.append((f"{COND_LABEL[cond]} · {f.stem}", str(f), cond))
     det = DATASET / "Detection_Set"
     if det.exists():
         for f in sorted(det.glob("*.jpg")):
-            rows.append((f"Litter detection · {f.stem}", str(f)))
+            rows.append((f"Litter detection · {f.stem}", str(f), "Detection"))
     return rows
 
 
@@ -137,7 +149,7 @@ def load_yolo():
         if not MODEL_PATH.exists():
             return None, "YOLO weights not found at 03_Implementation/models/yolo_taco_v2_s640.pt"
         return YOLO(str(MODEL_PATH)), ""
-    except Exception as e:  # pragma: no cover - optional feature
+    except Exception as e:
         return None, f"YOLO unavailable: {type(e).__name__}: {e}"
 
 
@@ -152,23 +164,24 @@ def run_yolo(rgb: np.ndarray, model, conf: float):
     res = model.predict(bgr, imgsz=640, conf=conf, iou=0.5, device="cpu", verbose=False)[0]
     n = int(len(res.boxes)) if res.boxes is not None else 0
     if n == 0:
-        return rgb.copy(), 0, float("nan"), "—"
+        return rgb.copy(), 0, float("nan"), "—", []
     confs = res.boxes.conf.cpu().numpy()
     clss = res.boxes.cls.cpu().numpy().astype(int)
     names = model.names
+    labels = [names[c] for c in clss.tolist()]
     summary = "; ".join(f"{names[c]}:{int((clss == c).sum())}" for c in sorted(set(clss.tolist())))
     plotted = cv2.cvtColor(res.plot(conf=True, labels=True, boxes=True), cv2.COLOR_BGR2RGB)
-    return plotted, n, float(confs.mean()), summary
+    return plotted, n, float(confs.mean()), summary, labels
 
 
 def histogram_figure(orig: np.ndarray, outputs: dict):
-    fig, ax = plt.subplots(figsize=(8.6, 2.9), dpi=110)
+    fig, ax = plt.subplots(figsize=(8.2, 2.7), dpi=110)
     colors = {"Original": "#6b7280", "GHE": "#d1495b", "CLAHE": "#00798c", "MSRCR": "#edae49", "AGC": "#6a4c93"}
     items = [("Original", orig)] + list(outputs.items())
     for name, img in items:
         y = to_luma(img)
         ax.hist(y.ravel(), bins=128, range=(0, 255), histtype="step" if name != "Original" else "stepfilled",
-                lw=1.8, color=colors[name], alpha=0.95 if name == "Original" else 0.9, label=name, density=True)
+                lw=1.8, color=colors.get(name, "#333"), alpha=0.95 if name == "Original" else 0.9, label=name, density=True)
     ax.set_xlim(0, 255)
     ax.set_xlabel("Luminance Y (0–255)")
     ax.set_ylabel("Density")
@@ -189,278 +202,618 @@ def metrics_frame(orig, outputs, times):
     return pd.DataFrame(rows).T
 
 
-def show_image_row(images: dict, captions: dict, width=None):
-    cols = st.columns(len(images))
-    for col, (name, img) in zip(cols, images.items()):
-        col.image(img, caption=captions.get(name, name), width="stretch")
+def now_str():
+    return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
-# --------------------------------------------------------------------------- sidebar
-catalogue = sample_catalogue()
-tabs = st.tabs(["🔬 Live enhancement", "📊 Pre-computed results", "📚 Methods & notes"])
-
-with st.sidebar:
-    st.header("Controls")
-    source = st.radio("Image source", ["Sample from PantaiCare dataset", "Upload an image"], key="source_mode")
-    rgb = None
-    source_label = ""
-    if source.startswith("Sample"):
-        labels = [c[0] for c in catalogue]
-        pick = st.selectbox("Sample image (20 benchmark + 14 litter photos)", labels, key="sample")
-        path = dict(catalogue)[pick]
-        rgb = load_rgb_file(path)
-        source_label = pick
-    else:
-        up = st.file_uploader("Upload a beach photo (JPG / PNG)", type=["jpg", "jpeg", "png"], key="upload")
-        if up is not None:
-            im = Image.open(io.BytesIO(up.getvalue())).convert("RGB")
-            if im.width > 1280:
-                im = im.resize((1280, int(round(im.height * 1280 / im.width))), Image.LANCZOS)
-            rgb = np.asarray(im)
-            source_label = up.name
-
-    st.divider()
-    mode = st.radio("Processing mode", ["Single method", "Compare all four"], key="mode", horizontal=True)
-    method = "CLAHE"
-    params = {}
-    if mode == "Single method":
-        method = st.selectbox("Enhancement method", list(METHODS), index=1, key="method")
-        if method == "CLAHE":
-            params["clip_limit"] = st.slider("Clip limit β", 1.0, 4.0, 2.0, 0.25, key="clip")
-            params["tile_grid"] = (st.select_slider("Tile grid (tiles per axis)", options=[4, 8, 16], value=8, key="tiles"),) * 2
-        elif method == "AGC":
-            params["alpha"] = st.slider("Weighting exponent α", 0.25, 1.5, 0.5, 0.05, key="alpha")
-        elif method == "MSRCR":
-            params["gain"] = st.slider("Gain G", 2.0, 8.0, 5.0, 0.5, key="gain")
-            params["fast_blur"] = st.checkbox("Fast surround (down-sampled large σ)", value=True, key="fast_blur")
-
-    st.divider()
-    enable_yolo = st.checkbox("Run YOLO litter detector", value=False, key="enable_yolo",
-                              help="YOLO11s fine-tuned on TACO (8 litter classes). Requires the bundled weights and ultralytics.")
-    yolo_conf = st.slider("YOLO confidence threshold", 0.05, 0.60, 0.20, 0.05, key="yolo_conf", disabled=not enable_yolo)
-    st.caption("All processing runs on this machine. Nothing is uploaded.")
-    st.caption("Privacy-by-design: frames are processed in RAM for inference/enhancement; no raw frame is stored or transmitted by default (PDPA 2010 / Kuantan Smart City governance).")
+def make_id(prefix: str) -> str:
+    return f"{prefix}-{uuid.uuid4().hex[:8].upper()}"
 
 
-# --------------------------------------------------------------------------- tab 1
-with tabs[0]:
-    if rgb is None:
-        st.info("Choose a sample image or upload a coastal photo from the sidebar to begin.")
-    else:
-        h, w = rgb.shape[:2]
-        st.caption(f"**Source:** {source_label}  ·  {w} × {h} px")
-        yolo_notice = ""
-        model = None
-        if enable_yolo:
-            model, yolo_notice = load_yolo()
-            if model is None:
-                st.warning(yolo_notice)
-
-        if mode == "Single method":
-            out, dt = run_enhance(rgb, method, params)
-            outputs = {method: out}
-            times = {method: dt}
-            metrics = metrics_frame(rgb, outputs, times)
-            row = metrics.loc[method]
-            om = original_metrics(rgb)
-
-            c1, c2 = st.columns(2)
-            c1.image(rgb, caption="Original", width="stretch")
-            c2.image(out, caption=f"{method} — {dt:.1f} ms on this CPU", width="stretch")
-
-            m1, m2, m3, m4, m5, m6 = st.columns(6)
-            m1.metric("RMS contrast", f"{row['rms_contrast']:.1f}", f"{row['rms_contrast'] - om['rms_contrast']:+.1f}")
-            m2.metric("Entropy (bits)", f"{row['entropy']:.2f}", f"{row['entropy'] - om['entropy']:+.2f}")
-            m3.metric("SSIM vs original", f"{row['ssim']:.3f}")
-            m4.metric("Mean luminance", f"{row['brightness']:.1f}", f"{row['brightness'] - om['mean_luma']:+.1f}")
-            m5.metric("Shadow lift", f"{row['shadow_lift']:.1f}" if pd.notna(row["shadow_lift"]) else "n/a")
-            m6.metric("Blown highlights", f"{row['highlight_clip_pct']:.2f} %", f"{row['highlight_clip_pct'] - om['highlight_clip_pct']:+.2f} pp",
-                      delta_color="inverse")
-
-            a, b = st.columns([1.15, 1.0])
-            with a:
-                st.markdown("**Luminance distribution**")
-                st.pyplot(histogram_figure(rgb, outputs), width="stretch")
-            with b:
-                st.markdown("**Quality metrics (vs original)**")
-                disp = pd.DataFrame({
-                    "Original": [om.get(k, np.nan) for k in METRIC_COLS],
-                    method: [row[k] for k in METRIC_COLS],
-                    "Δ": [row[k] - om[k] if pd.notna(om.get(k, np.nan)) else np.nan for k in METRIC_COLS],
-                }, index=[METRIC_LABEL[k] for k in METRIC_COLS])
-                st.dataframe(disp.style.format("{:.3f}"), width="stretch", height=372)
-            with st.expander("Method note"):
-                title, desc = METHOD_INFO[method]
-                st.markdown(f"**{title}**  \n{desc}")
-
-            if model is not None:
-                st.markdown("---")
-                st.markdown(f"**YOLO litter detector · confidence ≥ {yolo_conf:.2f}** (model reports mAP50 = 0.265 on TACO; treat boxes as tentative)")
-                ann_o, n_o, c_o, s_o = run_yolo(rgb, model, yolo_conf)
-                ann_e, n_e, c_e, s_e = run_yolo(out, model, yolo_conf)
-                d1, d2 = st.columns(2)
-                d1.image(ann_o, caption=f"Original — {n_o} detections" + (f", mean conf {c_o:.2f}" if n_o else ""), width="stretch")
-                d2.image(ann_e, caption=f"{method} — {n_e} detections" + (f", mean conf {c_e:.2f}" if n_e else ""), width="stretch")
-                st.dataframe(pd.DataFrame([
-                    {"input": "Original", "detections": n_o, "mean_confidence": c_o, "classes": s_o},
-                    {"input": method, "detections": n_e, "mean_confidence": c_e, "classes": s_e},
-                ]).style.format({"mean_confidence": "{:.3f}"}), width="stretch", hide_index=True)
-        else:
-            outputs, times = {}, {}
-            for m in METHODS:
-                outputs[m], times[m] = run_enhance(rgb, m, {})
-            metrics = metrics_frame(rgb, outputs, times)
-            om = original_metrics(rgb)
-            caps = {"Original": "Original"}
-            show_image_row({"Original": rgb, **outputs},
-                           {**caps, **{m: f"{m} · {times[m]:.1f} ms" for m in METHODS}})
-
-            table = pd.DataFrame({
-                "RMS contrast": metrics["rms_contrast"],
-                "Entropy": metrics["entropy"],
-                "SSIM": metrics["ssim"],
-                "Brightness": metrics["brightness"],
-                "Highlight clip %": metrics["highlight_clip_pct"],
-                "Shadow lift": metrics["shadow_lift"],
-                "Colour shift": metrics["colour_shift_ab"],
-                "Latency ms": metrics["time_ms"],
+def ensure_state():
+    if "auth" not in st.session_state:
+        st.session_state.auth = {"logged_in": False, "name": "", "role": "Public User", "email": ""}
+    if "reports" not in st.session_state:
+        # seed demo reports so the 20-report trigger is visible
+        demo = []
+        for i in range(18):
+            demo.append({
+                "id": make_id("RPT"), "time": f"2026-12-{10 + (i%10):02d} 09:{i%60:02d}",
+                "reporter": f"Demo User {i+1}", "role": "Public User",
+                "location": "Pantai Sepat - Area A (Pilot)", "waste": WASTE_TYPES[i % len(WASTE_TYPES)],
+                "status": "Verified", "note": "Demo seeded report",
+                "detections": (i % 3) + 1, "method": "CLAHE", "image_name": "sample",
             })
-            st.markdown("**Metrics for this image** (compare with the original: RMS contrast "
-                        f"{om['rms_contrast']:.1f}, entropy {om['entropy']:.2f}, brightness {om['mean_luma']:.1f}, "
-                        f"highlights {om['highlight_clip_pct']:.2f} %, shadows {om['shadow_clip_pct']:.2f} %)")
-            st.dataframe(table.style.format("{:.2f}").background_gradient(cmap="YlGnBu", subset=["RMS contrast", "Entropy", "SSIM"]),
-                         width="stretch")
-            st.pyplot(histogram_figure(rgb, outputs), width="stretch")
+        st.session_state.reports = demo
+    if "campaigns" not in st.session_state:
+        st.session_state.campaigns = []
+    if "missions" not in st.session_state:
+        st.session_state.missions = []
+    if "certificates" not in st.session_state:
+        st.session_state.certificates = []
+    if "threshold" not in st.session_state:
+        st.session_state.threshold = REPORT_THRESHOLD
+    if "volunteers" not in st.session_state:
+        st.session_state.volunteers = {}
 
-            if model is not None:
-                st.markdown("---")
-                st.markdown(f"**YOLO litter detector across variants · confidence ≥ {yolo_conf:.2f}**")
-                ann = {"Original": rgb}
-                rows = []
-                ann_o, n_o, c_o, s_o = run_yolo(rgb, model, yolo_conf)
-                ann["Original"] = ann_o
-                rows.append({"variant": "Original", "detections": n_o, "mean_conf": c_o, "classes": s_o})
-                for m in METHODS:
-                    a_img, n, c, s = run_yolo(outputs[m], model, yolo_conf)
-                    ann[m] = a_img
-                    rows.append({"variant": m, "detections": n, "mean_conf": c, "classes": s})
-                show_image_row(ann, {k: f"{k} — {r['detections']} det." for (k, _), r in zip(ann.items(), rows)})
-                st.dataframe(pd.DataFrame(rows).style.format({"mean_conf": "{:.3f}"}), width="stretch", hide_index=True)
 
-# --------------------------------------------------------------------------- tab 2
-with tabs[1]:
-    st.markdown("### Pre-computed experiment results")
-    st.caption("Generated by `Supporting_Scripts/run_experiments.py`, `benchmark_runtime.py`, `param_sensitivity.py`, "
-               "`bandwidth_analysis.py` and `run_yolo_detection.py` from the 20-image benchmark and 14-image detection set.")
-    if not (TABLES / "summary_overall_mean.csv").exists():
-        st.warning("Result tables not found. Run the scripts in 03_Implementation/Supporting_Scripts first.")
+ensure_state()
+
+
+def add_report(report):
+    st.session_state.reports.insert(0, report)
+
+
+def valid_reports_for(location: str):
+    return [r for r in st.session_state.reports if r["location"] == location and r["status"] in ("Pending", "Verified")]
+
+
+def maybe_recommend_campaign(location: str):
+    count = len(valid_reports_for(location))
+    threshold = int(st.session_state.threshold)
+    existing = [c for c in st.session_state.campaigns if c["location"] == location and c["status"] in ("Recommended", "Published", "Completed")]
+    if count >= threshold and not existing:
+        cats = [r["waste"] for r in valid_reports_for(location)]
+        top = pd.Series(cats).value_counts().head(2).index.tolist() if cats else ["Mixed litter"]
+        st.session_state.campaigns.insert(0, {
+            "id": make_id("CMP"),
+            "location": location,
+            "status": "Recommended",
+            "reports": count,
+            "waste_profile": ", ".join(top),
+            "suggested_date": date.today().isoformat(),
+            "suggested_time": "08:00",
+            "meeting_point": "Main beach entrance",
+            "slots": 30,
+            "title": f"Beach Cleanup — {location}",
+            "description": f"Auto-recommended after {count} valid reports. Focus on: {', '.join(top)}.",
+            "registered": [],
+        })
+        return True
+    return False
+
+
+def make_certificate_pdf(name: str, campaign_title: str, location: str, campaign_date: str, cert_id: str, selfie: Image.Image | None = None) -> bytes:
+    W, H = 1200, 850
+    img = Image.new("RGB", (W, H), "#f7fbfc")
+    draw = ImageDraw.Draw(img)
+    # border
+    draw.rectangle([30, 30, W-30, H-30], outline="#0b6e7f", width=6)
+    draw.rectangle([45, 45, W-45, H-45], outline="#d9a441", width=2)
+    # header
+    draw.rectangle([60, 60, W-60, 170], fill="#0b6e7f")
+    # text helpers
+    def txt(x, y, s, fill="#16323a", size=28, anchor="la"):
+        try:
+            font = ImageFont.truetype("arial.ttf", size)
+        except Exception:
+            font = ImageFont.load_default()
+        draw.text((x, y), s, fill=fill, font=font, anchor=anchor)
+    txt(W/2, 85, "PANTAI CARE KUANTAN", fill="#f7fbfc", size=40, anchor="mm")
+    txt(W/2, 130, "Certificate of Appreciation", fill="#f0e6c8", size=28, anchor="mm")
+    txt(W/2, 230, "This certificate is proudly presented to", fill="#35545c", size=26, anchor="mm")
+    txt(W/2, 300, name, fill="#0b6e7f", size=48, anchor="mm")
+    draw.line([260, 340, W-260, 340], fill="#d9a441", width=3)
+    txt(W/2, 390, "for volunteering in the beach-cleaning mission", fill="#35545c", size=24, anchor="mm")
+    txt(W/2, 440, campaign_title, fill="#16323a", size=30, anchor="mm")
+    txt(W/2, 490, f"Location: {location}", fill="#35545c", size=24, anchor="mm")
+    txt(W/2, 530, f"Date: {campaign_date}", fill="#35545c", size=24, anchor="mm")
+    txt(W/2, 590, "Thank you for protecting Kuantan's coastal environment.", fill="#0b6e7f", size=24, anchor="mm")
+    txt(120, 720, f"Certificate ID: {cert_id}", fill="#6b7280", size=18)
+    txt(120, 750, "Issued by: PantaiCare Kuantan (Demo)", fill="#6b7280", size=18)
+    txt(W-120, 750, f"Generated: {date.today().isoformat()}", fill="#6b7280", size=18, anchor="ra")
+    if selfie is not None:
+        s = selfie.copy().convert("RGB")
+        s.thumbnail((180, 180))
+        # circular-ish frame
+        x0, y0 = W-260, 560
+        img.paste(s, (x0, y0))
+        draw.rectangle([x0, y0, x0+s.size[0], y0+s.size[1]], outline="#d9a441", width=3)
+        txt(x0 + s.size[0]/2, y0 + s.size[1] + 10, "Volunteer", fill="#6b7280", size=16, anchor="ma")
+    out = io.BytesIO()
+    img.save(out, format="PDF")
+    return out.getvalue()
+
+
+# --------------------------------------------------------------------------- sidebar / auth
+with st.sidebar:
+    st.header("Account")
+    if not st.session_state.auth["logged_in"]:
+        with st.form("login_form"):
+            name = st.text_input("Name", value="Alwani")
+            email = st.text_input("Email (demo)", value="alwani@example.com")
+            role = st.selectbox("Role", ["Public User", "Volunteer", "Admin / Organiser"])
+            submitted = st.form_submit_button("Log in (demo)", use_container_width=True)
+        if submitted:
+            st.session_state.auth = {"logged_in": True, "name": name.strip() or "Demo User", "role": role, "email": email.strip()}
+            st.rerun()
+        st.caption("Demo login only — no real account/server. PDPA-friendly: data stays in this local session.")
     else:
-        c1, c2 = st.columns([1.0, 1.0])
-        with c1:
-            st.markdown("**Overall mean quality (n = 20 images)**")
-            mean = read_csv_cached(str(TABLES / "summary_overall_mean.csv")).set_index("method")
-            cols = ["rms_contrast", "entropy", "ssim", "brightness", "highlight_clip_pct", "shadow_lift",
-                    "colour_shift_ab", "sharpness_grad"]
-            st.dataframe(mean.loc[list(METHODS), cols].rename(columns={
-                "rms_contrast": "RMS contrast", "entropy": "Entropy", "ssim": "SSIM", "brightness": "Brightness",
-                "highlight_clip_pct": "Highlights %", "shadow_lift": "Shadow lift", "colour_shift_ab": "Colour Δab",
-                "sharpness_grad": "Sobel"}).style.format("{:.2f}").background_gradient(cmap="YlGnBu", subset=["RMS contrast", "Entropy", "SSIM"]),
-                width="stretch")
-            st.markdown("**Latency, throughput & memory (1280 × 720, 16 threads)**")
-            rs = read_csv_cached(str(TABLES / "runtime_summary.csv"))
-            sub = rs[(rs["width"] == 1280) & (rs["height"] == 720) & (rs["thread_mode"] == "default")].set_index("method")
-            st.dataframe(pd.DataFrame({
-                "Median ms": sub["median_ms"], "FPS": sub["fps_from_median"],
-                "Working-set Δ MB": sub["working_set_delta_mb"], "Peak MB": sub["peak_wset_mb"],
-            }).loc[list(METHODS)].style.format("{:.2f}"), width="stretch")
-            st.info(
-                "**Edge target (Workstream A):** 30–60 FPS at 720p on a Jetson Orin Nano-class device. "
-                "The table above is the measured CPU baseline on this laptop (not a Jetson measurement). "
-                "CLAHE/GHE/AGC are O(HW) per frame and fit the 30–60 FPS budget; MSRCR is the heavy outlier "
-                "because of multi-scale Gaussian surrounds and is better suited to offline/keyframe use."
-            )
-        with c2:
-            for fig_name in ["fig02_overall_metrics.png", "fig04_runtime_vs_resolution.png"]:
-                p = CHARTS / fig_name
-                if p.exists():
-                    st.image(str(p), width="stretch")
+        a = st.session_state.auth
+        st.success(f"**{a['name']}**\n\nRole: {a['role']}")
+        if st.button("Log out", use_container_width=True):
+            st.session_state.auth = {"logged_in": False, "name": "", "role": "Public User", "email": ""}
+            st.rerun()
 
-        st.markdown("---")
-        d1, d2 = st.columns([1.15, 1.0])
-        if (TABLES / "detection_summary.csv").exists():
-            det = read_csv_cached(str(TABLES / "detection_summary.csv"))
-            with d1:
-                st.markdown("**YOLO litter detection on 14 litter images (conf ≥ 0.20)**")
-                st.dataframe(det[["method", "images_with_detection", "total_detections_primary", "total_detections_high",
-                                  "mean_conf_primary", "mean_max_conf", "total_new_vs_original", "total_lost_vs_original"]]
-                             .style.format(precision=2), width="stretch", hide_index=True)
-            with d2:
-                p = CHARTS / "fig10_detection.png"
-                if p.exists():
-                    st.image(str(p), width="stretch")
-        if (CHARTS / "fig09_bandwidth_storage.png").exists():
-            st.markdown("---")
-            e1, e2 = st.columns([1.2, 1.0])
-            e1.image(str(CHARTS / "fig09_bandwidth_storage.png"), width="stretch")
-            e2.markdown("**Planning exports & storage**  \nMeasured encoded sizes and duty-cycled transmission scenarios "
-                        "are in `04_Results/Evaluation_Tables/bandwidth_summary.csv` and `bandwidth_scenarios.csv`.  \n\n"
-                        "**Takeaway:** at 2,880 keyframes/day a single Pantai Sepat camera needs ≈ 1.1 GB/day of upload "
-                        "and storage (≈ 34 GB per 30 days); continuous 30 FPS streaming would need ≈ 341 GB/day.")
+    st.divider()
+    st.header("Navigation")
+    role = st.session_state.auth["role"] if st.session_state.auth["logged_in"] else "Public User"
+    pages_public = ["🏠 Home", "📸 Report litter (AI)", "🗺️ My reports & map", "🤝 Volunteer missions", "📊 Dashboard", "🔬 Workstream A engine"]
+    pages_admin = ["🏠 Home", "📸 Report litter (AI)", "🗺️ My reports & map", "🤝 Volunteer missions", "🛠️ Admin review", "📊 Dashboard", "🔬 Workstream A engine"]
+    nav_items = pages_admin if role == "Admin / Organiser" else pages_public
+    page = st.radio("Go to", nav_items, label_visibility="collapsed")
 
-# --------------------------------------------------------------------------- tab 3
-with tabs[2]:
-    st.markdown("### What each method does")
-    for m in METHODS:
-        title, desc = METHOD_INFO[m]
-        st.markdown(f"**{m} — {title}**  \n{desc}")
-    st.markdown("#### Core equations")
-    st.latex(r"s_k = T(r_k) = (L-1)\sum_{j=0}^{k} p_r(r_j), \qquad p_r(r_j) = \frac{n_j}{MN} \quad \text{(GHE)}")
-    st.latex(r"\tilde{h}(r_k)=\min\big(h(r_k),\,\beta\big), \qquad T'(r_k)=\frac{L-1}{N_{\text{tile}}}\sum_{j=0}^{k}\tilde{h}(r_j) \quad \text{(clipped local histogram)}")
-    st.latex(r"R_{\mathrm{MSR},i}(x,y)=\sum_{n=1}^{N} w_n\big(\log I_i(x,y)-\log(G_n * I_i)(x,y)\big)")
-    st.latex(r"R_{\mathrm{MSRCR},i}=G\Big(R_{\mathrm{MSR},i}\cdot \beta\big(\log(\alpha I_i)-\log(\sum_j I_j)\big)+b\Big)")
-    st.latex(r"p_w(k)=p_{\max}\left(\frac{p(k)-p_{\min}}{p_{\max}-p_{\min}}\right)^{\alpha},\quad \gamma(k)=1-\sum_{j=0}^{k}\frac{p_w(j)}{\sum_m p_w(m)},\quad T(k)=\mathrm{round}\left((L-1)\left(\frac{k}{L-1}\right)^{\gamma(k)}\right)")
-    st.latex(r"\mathrm{SSIM}(x,y)=\frac{(2\mu_x\mu_y+C_1)(2\sigma_{xy}+C_2)}{(\mu_x^2+\mu_y^2+C_1)(\sigma_x^2+\sigma_y^2+C_2)},\qquad H=-\sum_{k=0}^{255}p(k)\log_2 p(k)")
+    st.divider()
+    st.caption("**Privacy (PDPA):** photos are processed locally for demo; no raw frames uploaded to a server by this app. RAM/session-only demo storage.")
+    st.caption("**Pilot:** Pantai Sepat. Corridors: Teluk Cempedak Esplanade, Kuantan Waterfront/Lestari Riverfront, Pusat Bandaraya Kuantan.")
 
-    st.markdown("#### Why CLAHE (and not homomorphic filtering)?")
-    st.markdown(r"""
-The Workstream A brief allows formulating/benchmarking **CLAHE** or **Frequency-Domain Homomorphic Filtering**.
-This prototype uses **CLAHE** as the primary pipeline and benchmarks it against GHE, MSRCR and AGC.
+auth = st.session_state.auth
+user_name = auth["name"] if auth["logged_in"] else "Guest"
 
-- **Homomorphic filtering (HF)** models an image as $f(x,y)=i(x,y)\!\cdot r(x,y)$ (illumination $\times$ reflectance), takes $\ln$, applies a high-pass filter in the frequency domain, then exponentiates: $\ln f=\ln i+\ln r \;\Rightarrow\; H(u,v)$ suppresses low-frequency illumination.
-- **Why CLAHE was selected here:** (1) real-time edge cost — CLAHE is $O(HW)$ with small constant (tile histograms + bilinear blend), while HF needs FFT/iFFT per frame; (2) stability — HF is sensitive to cutoff/gain and can produce halos/ringing and colour shifts on coastal scenes; (3) local control — CLAHE’s clip limit $\beta$ and tile grid directly bound over-amplification in glare/shadow regions; (4) deployability — CLAHE maps cleanly to OpenCV/embedded pipelines for a 30–60 FPS target.
-- **Trade-off acknowledged:** HF can be strong for multiplicative illumination separation in controlled settings; CLAHE is the more predictable edge-first choice for Kuantan beach telemetry.
+# --------------------------------------------------------------------------- HOME
+if page == "🏠 Home":
+    c1, c2, c3, c4 = st.columns(4)
+    total = len(st.session_state.reports)
+    verified = len([r for r in st.session_state.reports if r["status"] == "Verified"])
+    campaigns = len(st.session_state.campaigns)
+    certs = len(st.session_state.certificates)
+    c1.metric("Reports", total)
+    c2.metric("Verified reports", verified)
+    c3.metric("Campaigns", campaigns)
+    c4.metric("Certificates issued", certs)
+
+    st.markdown("### How PantaiCare Kuantan works")
+    steps = st.columns(4)
+    steps[0].info("**1. Report**\n\nTake/upload a beach photo. AI enhances it and detects visible litter.")
+    steps[1].info("**2. Analyse**\n\nReports are grouped by beach area. The system flags hotspots.")
+    steps[2].info("**3. Act**\n\nWhen an area reaches the report threshold (default 20), a cleanup campaign is recommended.")
+    steps[3].info("**4. Recognise**\n\nVolunteers join, submit evidence, and receive a digital certificate after verification.")
+
+    st.markdown("### Workstream A (course core)")
+    st.write(
+        "Under the hood, the app uses a **Workstream A Visual Telemetry & Preprocessing** engine for Kuantan coastal conditions: "
+        "**GHE (baseline), CLAHE (proposed), MSRCR, and AGC** — evaluated for glare/shadow recovery, colour, and edge latency "
+        "(30–60 FPS target on Jetson Orin Nano-class; laptop CPU = measured proxy). "
+        "Homomorphic filtering was considered but not selected (FFT/halo sensitivity; CLAHE gives stable O(HW) local control)."
+    )
+    st.markdown("### Selected coastal context (Kuantan Smart City Action Plan 2030)")
+    st.write("Pilot: **Pantai Sepat**. Corridor relevance: **Teluk Cempedak Esplanade**, **Kuantan Waterfront/Lestari Riverfront**, **Pusat Bandaraya Kuantan**.")
+    with st.expander("See proposal alignment (what this demo covers)"):
+        st.markdown("""
+- ✅ Image-based litter reporting (upload + location + AI analysis)
+- ✅ AI enhancement + object detection (Workstream A + YOLO demo)
+- ✅ Location-based report grouping + dashboard
+- ✅ 20-report campaign recommendation (configurable)
+- ✅ Volunteer registration + mission evidence submission
+- ✅ Admin verification + personalised PDF certificate (optional selfie)
+- ✅ Privacy note: local demo, RAM/session processing, no raw-frame server upload
+- ⚠️ Mocked/demo-only: real user auth, municipal systems, live CCTV, auto-fine/face ID, chemical water sensing
 """)
 
-    st.markdown("#### Edge deployment, complexity & bandwidth (Workstream A)")
-    st.markdown(r"""
-- **Target:** 30–60 FPS at 1280×720 on a Jetson Orin Nano-class edge node (Workstream A design target). Laptop CPU timings shown in this app are a **measured baseline/proxy**, not Jetson measurements.
-- **Complexity (per frame, $N=HW$ pixels):** GHE $O(N + L)$; CLAHE $O(N)$ (fixed tile grid, $L=256$ bins) with bilinear interpolation; AGC $O(N + L)$ (weighted CDF + LUT); MSRCR $O(N \sum k_{\sigma}^2)$ dominated by Gaussian surrounds (the slow outlier).
-- **RAM-only / PDPA posture:** process frames in memory, emit counts/metrics/alerts; do not persist raw frames by default. Follow PDPA 2010 (Malaysia) and privacy-by-design (data minimisation, retention limits, access control).
-- **Bandwidth:** default is event-driven/keyframe metadata + periodic heartbeat; continuous 30 FPS streaming is treated as an upper-bound stress case, not the default field mode.
-""")
 
-    st.markdown("#### Kuantan coastal edge cases & resilience")
-    st.markdown("""
-- **Pilot & corridors (Kuantan Smart City Action Plan 2030):** Pantai Sepat (pilot) with relevance to **Teluk Cempedak Esplanade, Kuantan Waterfront, and Pusat Bandaraya Kuantan** public-beach/corridor monitoring.
-- **Handled in this prototype:** strong tropical sun glare, hard palm/canopy shadows, overcast low-contrast scenes, and after-rain puddle/wet-sand reflections (the four preset conditions).
-- **Operational risks to plan for (field deployment):** monsoon rain streaks and lens droplets, salt-spray/aerosol haze and lens fouling, wet reflective sand, camera thermal stress, wind vibration, and night/low-light shifts. Mitigations: lens hood + hydrophobic cleaning schedule, periodic auto-exposure/white-balance check, thermal watchdog, blur/exposure quality gate before inference, and fallback to original frame when enhancement degrades SSIM/colour beyond thresholds.
-- **Current limitation:** no dedicated rain-streak removal / dehazing model in this prototype; those are next-step modules (the pipeline is modular so a de-rain/defog block can be inserted before CLAHE).
-""")
+# --------------------------------------------------------------------------- REPORT LITTER
+elif page == "📸 Report litter (AI)":
+    st.markdown("### 📸 Report beach litter")
+    st.caption("Upload a beach photo. The AI engine enhances it (Workstream A) and checks for visible litter. Your report is saved in this local demo.")
 
-    st.markdown("#### Honest limitations")
-    st.markdown("""
-- Benchmarks were measured on a laptop CPU (AMD Ryzen 7 7435HS, 16 threads), **not** on a Jetson Orin Nano; edge FPS figures are target/complexity-based estimates, not device measurements.
-- The YOLO detector (`yolo_taco_v2_s640.pt`, YOLO11s fine-tuned on TACO) reports mAP50 = 0.265 on its own test split and misses many small items; counts are an indicator of litter visibility, not a ground-truth clean-up audit.
-- The 20-image benchmark is small (5 images × 4 conditions), so statistical tests are exploratory.
-- MSRCR with its published colour-restoration constants over-brightens sunlit scenes and is ~30× slower than CLAHE at 1280 × 720.
-- Dataset photos are openly licensed stand-ins (Wikimedia Commons / public sources) because no Pantai Sepat field imagery was available; provenance is in `02_Dataset/dataset_manifest.csv`.
+    col1, col2 = st.columns([1, 1])
+    with col1:
+        source = st.radio("Photo source", ["Upload photo", "Use sample image"], horizontal=True)
+        rgb = None; img_name = ""; source_cond = "Detection"
+        if source == "Upload photo":
+            up = st.file_uploader("Upload a beach/litter photo (JPG/PNG)", type=["jpg","jpeg","png"])
+            if up is not None:
+                img = Image.open(io.BytesIO(up.getvalue())).convert("RGB")
+                if img.width > 1280:
+                    img = img.resize((1280, int(round(img.height * 1280 / img.width))), Image.LANCZOS)
+                rgb = np.asarray(img)
+                img_name = up.name
+        else:
+            catalogue = sample_catalogue()
+            labels = [c[0] for c in catalogue]
+            pick = st.selectbox("Sample image", labels, index=min(24, len(labels)-1))
+            path = dict((c[0], c[1]) for c in catalogue)[pick]
+            source_cond = dict((c[0], c[2]) for c in catalogue)[pick]
+            rgb = load_rgb_file(path)
+            img_name = Path(path).name
+        location = st.selectbox("Beach location / area", BEACH_LOCATIONS)
+        waste = st.selectbox("Visible waste type (main)", WASTE_TYPES)
+        note = st.text_area("Optional description", placeholder="e.g. plastic bottles near the trash bin")
+        method = st.selectbox("Enhancement method (Workstream A)", list(METHODS), index=1)
+        conf = st.slider("YOLO confidence threshold", 0.05, 0.60, 0.20, 0.05)
+        run_ai = st.button("Run AI analysis", type="primary", use_container_width=True)
+
+    with col2:
+        st.markdown("#### AI result")
+        if rgb is None:
+            st.info("Choose/upload a photo, then click **Run AI analysis**.")
+        elif run_ai:
+            with st.spinner("Running enhancement + litter detection..."):
+                out, ms = run_enhance(rgb, method, {})
+                model, yerr = load_yolo()
+                yolo_img = out.copy(); det_n = 0; det_conf = float('nan'); det_summary = "—"; det_labels = []
+                if model is None:
+                    st.warning(yerr)
+                else:
+                    yolo_img, det_n, det_conf, det_summary, det_labels = run_yolo(out, model, conf)
+                m = compute_metrics(rgb, out)
+                om = original_metrics(rgb)
+            st.session_state["last_ai"] = {
+                "rgb": rgb, "out": out, "yolo_img": yolo_img, "ms": ms, "m": m, "om": om,
+                "det_n": det_n, "det_conf": det_conf, "det_summary": det_summary, "det_labels": det_labels,
+                "img_name": img_name, "method": method, "location": location, "waste": waste, "note": note,
+            }
+        if "last_ai" in st.session_state:
+            r = st.session_state["last_ai"]
+            st.image(r["yolo_img"], caption=f"{r['method']} enhanced + YOLO (conf≥{conf:.2f}) — {r['det_n']} detection(s)", width="stretch")
+            k1,k2,k3,k4 = st.columns(4)
+            k1.metric("Latency", f"{r['ms']:.1f} ms")
+            k2.metric("Detections", str(r['det_n']))
+            k3.metric("SSIM vs original", f"{r['m']['ssim']:.3f}")
+            k4.metric("Shadow lift", f"{r['m']['shadow_lift']:.1f}")
+            st.caption(f"Detected: {r['det_summary']}")
+            with st.expander("See original vs enhanced comparison"):
+                a,b = st.columns(2)
+                a.image(r["rgb"], caption="Original", width="stretch")
+                b.image(r["out"], caption=f"{r['method']} enhanced", width="stretch")
+            if st.button("Submit this report", type="primary", use_container_width=True):
+                report = {
+                    "id": make_id("RPT"), "time": now_str(), "reporter": user_name,
+                    "role": auth["role"], "location": r["location"], "waste": r["waste"],
+                    "status": "Pending", "note": r["note"] or "", "detections": int(r["det_n"]),
+                    "method": r["method"], "image_name": r["img_name"],
+                    "det_summary": r["det_summary"],
+                }
+                add_report(report)
+                triggered = maybe_recommend_campaign(r["location"])
+                st.success(f"Report {report['id']} submitted for {r['location']}.")
+                if triggered:
+                    st.warning(f"Threshold reached ({st.session_state.threshold} reports). A cleanup campaign recommendation was created for {r['location']} (Admin can review/publish).")
+                else:
+                    count = len(valid_reports_for(r["location"]))
+                    st.info(f"Area report count: {count} / {st.session_state.threshold} (campaign auto-recommended at threshold).")
+        else:
+            st.caption("Run AI analysis to see enhancement + detection preview.")
+
+# --------------------------------------------------------------------------- MY REPORTS / MAP
+elif page == "🗺️ My reports & map":
+    st.markdown("### 🗺️ Reports by location")
+    df = pd.DataFrame(st.session_state.reports)
+    if df.empty:
+        st.info("No reports yet.")
+    else:
+        loc = st.selectbox("Filter location", ["All locations"] + BEACH_LOCATIONS)
+        view = df if loc == "All locations" else df[df["location"] == loc]
+        c1,c2,c3 = st.columns(3)
+        c1.metric("Reports shown", len(view))
+        c2.metric("Verified", int((view["status"]=="Verified").sum()) if len(view) else 0)
+        c3.metric("Pending", int((view["status"]=="Pending").sum()) if len(view) else 0)
+        st.dataframe(view[["id","time","reporter","location","waste","status","detections","method"]], width="stretch", hide_index=True)
+        st.markdown("#### Hotspot summary (valid reports)")
+        grp = df[df["status"].isin(["Pending","Verified"])].groupby("location").size().reset_index(name="valid_reports")
+        grp["threshold"] = st.session_state.threshold
+        grp["progress_%"] = (grp["valid_reports"] / grp["threshold"] * 100).clip(upper=100).round(1)
+        st.dataframe(grp.sort_values("valid_reports", ascending=False), width="stretch", hide_index=True)
+        # simple bar chart
+        fig, ax = plt.subplots(figsize=(8,3.2), dpi=110)
+        g = grp.sort_values("valid_reports")
+        ax.barh(g["location"], g["valid_reports"], color="#0b6e7f")
+        ax.axvline(st.session_state.threshold, color="#d9a441", ls="--", lw=1.5, label=f"Threshold ({st.session_state.threshold})")
+        ax.set_xlabel("Valid reports")
+        ax.legend(fontsize=8)
+        for s in ("top","right"): ax.spines[s].set_visible(False)
+        fig.tight_layout()
+        st.pyplot(fig, width="stretch")
+
+
+# --------------------------------------------------------------------------- VOLUNTEER MISSIONS
+elif page == "🤝 Volunteer missions":
+    st.markdown("### 🤝 Volunteer campaigns & missions")
+    st.caption("Browse campaigns, register, submit evidence, and download your certificate after admin verification.")
+
+    tab1, tab2, tab3 = st.tabs(["Available campaigns", "My missions", "My certificates"])
+    with tab1:
+        published = [c for c in st.session_state.campaigns if c["status"] in ("Published", "Recommended")]
+        if not published:
+            st.info("No campaigns published yet. When a location reaches the report threshold, admin can publish a campaign.")
+        for c in published:
+            with st.container(border=True):
+                cols = st.columns([3,1])
+                with cols[0]:
+                    st.markdown(f"**{c['title']}**  \nLocation: {c['location']}  \nDate: {c.get('date', c.get('suggested_date','TBD'))} {c.get('time', c.get('suggested_time',''))}  \nMeeting point: {c.get('meeting_point','TBD')}  \nWaste focus: {c.get('waste_profile','Mixed')}")
+                    st.caption(c.get("description",""))
+                    st.caption(f"Status: {c['status']} · Slots: {len(c.get('registered',[]))}/{c.get('slots',30)} · Reports: {c.get('reports',0)}")
+                with cols[1]:
+                    if c["status"] != "Published":
+                        st.warning("Awaiting admin publish")
+                    elif user_name in c.get("registered",[]):
+                        st.success("Registered")
+                    else:
+                        if st.button("Register", key=f"reg_{c['id']}", use_container_width=True):
+                            c.setdefault("registered", []).append(user_name)
+                            st.session_state.missions.insert(0, {
+                                "id": make_id("MSN"), "campaign_id": c["id"], "campaign": c["title"],
+                                "location": c["location"], "volunteer": user_name, "status": "Registered",
+                                "evidence_name": "", "note": "", "selfie": None,
+                            })
+                            st.rerun()
+    with tab2:
+        my = [m for m in st.session_state.missions if m["volunteer"] == user_name or auth["role"] == "Admin / Organiser"]
+        if not my:
+            st.info("No missions yet. Register for a published campaign first.")
+        for m in my:
+            with st.container(border=True):
+                st.markdown(f"**{m['campaign']}** — {m['location']}  \nMission: {m['id']} · Volunteer: {m['volunteer']} · Status: **{m['status']}**")
+                if m["volunteer"] == user_name and m["status"] in ("Registered", "Evidence submitted", "Rejected"):
+                    up = st.file_uploader("Upload after-cleaning evidence photo (demo)", type=["jpg","jpeg","png"], key=f"ev_{m['id']}")
+                    selfie = st.file_uploader("Optional selfie (for certificate)", type=["jpg","jpeg","png"], key=f"selfie_{m['id']}")
+                    note = st.text_input("Short mission note", key=f"note_{m['id']}")
+                    if st.button("Submit evidence", key=f"sub_{m['id']}"):
+                        if up is None:
+                            st.error("Please upload an evidence photo.")
+                        else:
+                            m["status"] = "Evidence submitted"
+                            m["evidence_name"] = up.name
+                            m["note"] = note
+                            if selfie is not None:
+                                m["selfie"] = Image.open(io.BytesIO(selfie.getvalue())).convert("RGB")
+                            st.success("Evidence submitted. Waiting for admin verification.")
+                            st.rerun()
+                if m["status"] == "Verified":
+                    st.success("Verified by admin. Certificate available in 'My certificates' tab.")
+    with tab3:
+        mine = [c for c in st.session_state.certificates if c["volunteer"] == user_name or auth["role"] == "Admin / Organiser"]
+        if not mine:
+            st.info("No certificates yet. Complete and verify a mission to receive one.")
+        for cert in mine:
+            with st.container(border=True):
+                st.markdown(f"**{cert['cert_id']}** — {cert['volunteer']}  \n{cert['campaign']} · {cert['location']} · {cert['date']}")
+                st.download_button("Download certificate (PDF)", data=cert["pdf"], file_name=f"{cert['cert_id']}.pdf", mime="application/pdf", key=f"dl_{cert['cert_id']}")
+
+# --------------------------------------------------------------------------- ADMIN
+elif page == "🛠️ Admin review":
+    st.markdown("### 🛠️ Admin / organiser review")
+    if auth["role"] != "Admin / Organiser":
+        st.warning("This page is for Admin / Organiser role. Switch role in the sidebar (demo login).")
+    else:
+        t1,t2,t3 = st.tabs(["Report review & threshold", "Campaigns", "Mission verification"])
+        with t1:
+            st.markdown("#### Report threshold (configurable)")
+            new_th = st.number_input("Campaign recommendation threshold (valid reports)", min_value=1, max_value=200, value=int(st.session_state.threshold))
+            if new_th != st.session_state.threshold:
+                st.session_state.threshold = int(new_th)
+            df = pd.DataFrame(st.session_state.reports)
+            st.dataframe(df[["id","time","reporter","location","waste","status","detections","method"]], width="stretch", hide_index=True)
+            st.markdown("#### Review a report")
+            if len(df):
+                rid = st.selectbox("Report ID", df["id"].tolist())
+                action = st.selectbox("Set status", ["Pending","Verified","Rejected","Resolved"])
+                if st.button("Update report status"):
+                    for r in st.session_state.reports:
+                        if r["id"] == rid:
+                            r["status"] = action
+                            loc = r["location"]
+                    maybe_recommend_campaign(loc)
+                    st.success(f"{rid} updated to {action}.")
+                    st.rerun()
+            st.markdown("#### Manual recommendation check")
+            loc = st.selectbox("Location to check", BEACH_LOCATIONS, key="adm_loc")
+            count = len(valid_reports_for(loc))
+            st.write(f"Valid reports for **{loc}**: **{count} / {st.session_state.threshold}**")
+            if st.button("Generate recommendation if threshold met"):
+                if maybe_recommend_campaign(loc):
+                    st.success("Recommendation created.")
+                else:
+                    st.info("No new recommendation created (threshold not met or already exists).")
+                st.rerun()
+        with t2:
+            st.markdown("#### Campaigns")
+            if not st.session_state.campaigns:
+                st.info("No campaigns yet.")
+            for c in st.session_state.campaigns:
+                with st.container(border=True):
+                    st.markdown(f"**{c['title']}** ({c['id']}) — {c['status']}")
+                    st.caption(f"{c['location']} · reports: {c.get('reports',0)} · waste: {c.get('waste_profile','')}")
+                    new_status = st.selectbox("Status", ["Recommended","Published","Completed"], index=["Recommended","Published","Completed"].index(c["status"]), key=f"cst_{c['id']}")
+                    title = st.text_input("Title", value=c["title"], key=f"ct_{c['id']}")
+                    cdate = st.text_input("Date", value=str(c.get("date", c.get("suggested_date",""))), key=f"cd_{c['id']}")
+                    ctime = st.text_input("Time", value=str(c.get("time", c.get("suggested_time",""))), key=f"ctm_{c['id']}")
+                    meeting = st.text_input("Meeting point", value=c.get("meeting_point",""), key=f"cm_{c['id']}")
+                    slots = st.number_input("Slots", min_value=1, max_value=500, value=int(c.get("slots",30)), key=f"cs_{c['id']}")
+                    desc = st.text_area("Description", value=c.get("description",""), key=f"cdesc_{c['id']}")
+                    if st.button("Save campaign", key=f"save_{c['id']}"):
+                        c.update({"status":new_status,"title":title,"date":cdate,"time":ctime,"meeting_point":meeting,"slots":int(slots),"description":desc})
+                        st.success("Saved.")
+                        st.rerun()
+        with t3:
+            st.markdown("#### Mission verification")
+            pending = [m for m in st.session_state.missions if m["status"] == "Evidence submitted"]
+            others = [m for m in st.session_state.missions if m["status"] != "Evidence submitted"]
+            if not pending:
+                st.info("No missions waiting for verification.")
+            for m in pending:
+                with st.container(border=True):
+                    st.markdown(f"**{m['id']}** — {m['volunteer']} · {m['campaign']} ({m['location']})")
+                    st.caption(f"Evidence: {m.get('evidence_name','')} · Note: {m.get('note','')}")
+                    colA, colB = st.columns(2)
+                    if colA.button("Verify & issue certificate", key=f"ver_{m['id']}"):
+                        m["status"] = "Verified"
+                        cert_id = make_id("CERT")
+                        camp = next((c for c in st.session_state.campaigns if c["id"]==m["campaign_id"]), None)
+                        camp_date = (camp or {}).get("date", date.today().isoformat())
+                        pdf = make_certificate_pdf(m["volunteer"], m["campaign"], m["location"], camp_date, cert_id, m.get("selfie"))
+                        st.session_state.certificates.insert(0, {
+                            "cert_id": cert_id, "volunteer": m["volunteer"], "campaign": m["campaign"],
+                            "location": m["location"], "date": camp_date, "pdf": pdf,
+                        })
+                        st.success(f"Verified. Certificate {cert_id} issued.")
+                        st.rerun()
+                    if colB.button("Reject", key=f"rej_{m['id']}"):
+                        m["status"] = "Rejected"
+                        st.rerun()
+            if others:
+                with st.expander("All missions"):
+                    st.dataframe(pd.DataFrame(others)[["id","volunteer","campaign","location","status"]], width="stretch", hide_index=True)
+
+
+# --------------------------------------------------------------------------- DASHBOARD
+elif page == "📊 Dashboard":
+    st.markdown("### 📊 Environmental dashboard")
+    df = pd.DataFrame(st.session_state.reports)
+    c1,c2,c3,c4 = st.columns(4)
+    c1.metric("Total reports", len(df))
+    c2.metric("Valid (Pending+Verified)", int(df["status"].isin(["Pending","Verified"]).sum()) if len(df) else 0)
+    c3.metric("Campaigns", len(st.session_state.campaigns))
+    c4.metric("Completed missions", int(sum(1 for m in st.session_state.missions if m["status"]=="Verified")))
+    if df.empty:
+        st.info("No data yet. Submit a report to see analytics.")
+    else:
+        left, right = st.columns(2)
+        with left:
+            st.markdown("#### Reports by location")
+            g = df.groupby("location").size().sort_values()
+            fig, ax = plt.subplots(figsize=(6.5,3.2), dpi=110)
+            ax.barh(g.index, g.values, color="#0b6e7f")
+            ax.set_xlabel("Reports")
+            for s in ("top","right"): ax.spines[s].set_visible(False)
+            fig.tight_layout(); st.pyplot(fig, width="stretch")
+        with right:
+            st.markdown("#### Detected waste categories")
+            w = df["waste"].value_counts()
+            fig2, ax2 = plt.subplots(figsize=(6.5,3.2), dpi=110)
+            ax2.bar(w.index, w.values, color="#d9a441")
+            ax2.tick_params(axis='x', rotation=25)
+            ax2.set_ylabel("Reports")
+            for s in ("top","right"): ax2.spines[s].set_visible(False)
+            fig2.tight_layout(); st.pyplot(fig2, width="stretch")
+        st.markdown("#### Recent reports")
+        st.dataframe(df[["id","time","location","waste","status","detections","method"]].head(20), width="stretch", hide_index=True)
+
+# --------------------------------------------------------------------------- WORKSTREAM A ENGINE
+elif page == "🔬 Workstream A engine":
+    st.markdown("### 🔬 Workstream A — Visual Telemetry & Preprocessing")
+    st.caption("Course core (BCM3273): mitigate Kuantan coastal glare/shadow with edge-efficient enhancement. This is the AI engine behind the reporting flow.")
+    st.info("**Target:** 30–60 FPS @ 720p on Jetson Orin Nano-class edge node. Laptop CPU values below are measured proxy baselines (not Jetson measurements). RAM-only / no raw-frame retention by default (PDPA 2010).")
+
+    engine_tab1, engine_tab2, engine_tab3 = st.tabs(["Live enhancement & YOLO", "Pre-computed results", "Methods / equations / limits"])
+
+    with engine_tab1:
+        catalogue = sample_catalogue()
+        labels = [c[0] for c in catalogue]
+        pick = st.selectbox("Sample image (benchmark + litter set)", labels)
+        path = dict((c[0], c[1]) for c in catalogue)[pick]
+        rgb = load_rgb_file(path)
+        mode = st.radio("Mode", ["Single method", "Compare all four"], horizontal=True)
+        method = st.selectbox("Method", list(METHODS), index=1)
+        params = {}
+        if method == "CLAHE":
+            params["clip_limit"] = st.slider("CLAHE clip limit β", 1.0, 4.0, 2.0, 0.25)
+            tg = st.select_slider("CLAHE tile grid", options=[4,8,16], value=8)
+            params["tile_grid"] = (tg, tg)
+        elif method == "AGC":
+            params["alpha"] = st.slider("AGC alpha (γ exponent)", 0.25, 1.5, 0.5, 0.05)
+        elif method == "MSRCR":
+            params["gain"] = st.slider("MSRCR gain", 2.0, 8.0, 5.0, 0.5)
+        enable_yolo = st.checkbox("Run YOLO litter detector on output", value=True)
+        yconf = st.slider("YOLO confidence", 0.05, 0.60, 0.20, 0.05)
+        run = st.button("Run engine", type="primary")
+
+        if run:
+            if mode == "Single method":
+                out, ms = run_enhance(rgb, method, params)
+                outputs = {method: out}; times = {method: ms}
+                a,b = st.columns(2)
+                a.image(rgb, caption="Original", width="stretch")
+                b.image(out, caption=f"{method} — {ms:.1f} ms (CPU proxy)", width="stretch")
+                m = compute_metrics(rgb, out); om = original_metrics(rgb)
+                k1,k2,k3,k4,k5,k6 = st.columns(6)
+                k1.metric("RMS contrast", f"{m['rms_contrast']:.1f}", f"{m['rms_contrast']-om['rms_contrast']:+.1f}")
+                k2.metric("Entropy", f"{m['entropy']:.2f}", f"{m['entropy']-om['entropy']:+.2f}")
+                k3.metric("SSIM", f"{m['ssim']:.3f}")
+                k4.metric("Mean luminance", f"{m['brightness']:.1f}", f"{m['brightness']-om['mean_luma']:+.1f}")
+                k5.metric("Shadow lift", f"{m['shadow_lift']:.1f}")
+                k6.metric("Highlight clip %", f"{m['highlight_clip_pct']:.2f}", f"{m['highlight_clip_pct']-om['highlight_clip_pct']:+.2f} pp", delta_color="inverse")
+                st.pyplot(histogram_figure(rgb, outputs), width="stretch")
+                if enable_yolo:
+                    model, yerr = load_yolo()
+                    if model is None:
+                        st.warning(yerr)
+                    else:
+                        yo, n, mc, summ, _ = run_yolo(out, model, yconf)
+                        yo0, n0, mc0, summ0, _ = run_yolo(rgb, model, yconf)
+                        d1,d2 = st.columns(2)
+                        d1.image(yo0, caption=f"Original — {n0} detections ({summ0})", width="stretch")
+                        d2.image(yo, caption=f"{method} — {n} detections ({summ})", width="stretch")
+            else:
+                outputs, times = {}, {}
+                for mname in METHODS:
+                    outputs[mname], times[mname] = run_enhance(rgb, mname, {})
+                cols = st.columns(5)
+                cols[0].image(rgb, caption="Original", width="stretch")
+                for i,mname in enumerate(METHODS, start=1):
+                    cols[i].image(outputs[mname], caption=f"{mname} ({times[mname]:.1f} ms)", width="stretch")
+                rows = {}
+                for mname in METHODS:
+                    mm = compute_metrics(rgb, outputs[mname]); mm["time_ms"]=times[mname]; rows[mname]=mm
+                st.dataframe(pd.DataFrame(rows).T[["rms_contrast","entropy","ssim","brightness","highlight_clip_pct","shadow_lift","colour_shift_ab","time_ms"]]
+                             .rename(columns=METRIC_LABEL).style.format("{:.3f}"), width="stretch")
+                st.pyplot(histogram_figure(rgb, outputs), width="stretch")
+                if enable_yolo:
+                    model, yerr = load_yolo()
+                    if model is None: st.warning(yerr)
+                    else:
+                        det_rows=[]
+                        yo0,n0,mc0,s0,_ = run_yolo(rgb, model, yconf); det_rows.append({"variant":"Original","detections":n0,"mean_conf":mc0,"classes":s0})
+                        for mname in METHODS:
+                            yo,n,mc,s,_ = run_yolo(outputs[mname], model, yconf); det_rows.append({"variant":mname,"detections":n,"mean_conf":mc,"classes":s})
+                        st.dataframe(pd.DataFrame(det_rows), width="stretch", hide_index=True)
+
+    with engine_tab2:
+        st.markdown("#### Pre-computed benchmark (from 04_Results/Evaluation_Tables)")
+        if (TABLES/"summary_overall_mean.csv").exists():
+            mean = read_csv_cached(str(TABLES/"summary_overall_mean.csv")).set_index("method")
+            show = ["rms_contrast","entropy","ssim","brightness","highlight_clip_pct","shadow_lift","colour_shift_ab","sharpness_grad"]
+            st.dataframe(mean.loc[list(METHODS), show].rename(columns=METRIC_LABEL).style.format("{:.3f}"), width="stretch")
+        if (TABLES/"runtime_summary.csv").exists():
+            rs = read_csv_cached(str(TABLES/"runtime_summary.csv"))
+            sub = rs[(rs["width"]==1280)&(rs["height"]==720)&(rs["thread_mode"]=="default")].set_index("method")
+            st.dataframe(pd.DataFrame({"Median ms":sub["median_ms"],"FPS":sub["fps_from_median"],"Working-set Δ MB":sub["working_set_delta_mb"],"Peak MB":sub["peak_wset_mb"]}).loc[list(METHODS)].style.format("{:.2f}"), width="stretch")
+        st.caption("Edge target: 30–60 FPS @ 720p Jetson Orin Nano-class. CPU values above are measured proxy baselines.")
+        figcols = st.columns(2)
+        for i,fn in enumerate(["fig02_overall_metrics.png","fig04_runtime_vs_resolution.png","fig09_bandwidth_storage.png","fig10_detection.png"]):
+            p = CHARTS/fn
+            if p.exists(): figcols[i%2].image(str(p), caption=fn, width="stretch")
+        if (TABLES/"detection_summary.csv").exists():
+            st.markdown("#### YOLO litter detection summary")
+            st.dataframe(read_csv_cached(str(TABLES/"detection_summary.csv")), width="stretch", hide_index=True)
+
+    with engine_tab3:
+        st.markdown("#### Core equations")
+        st.latex(r"s_k = T(r_k) = (L-1)\sum_{j=0}^{k} p_r(r_j),\qquad p_r(r_j)=n_j/(MN)\quad (\mathrm{GHE})")
+        st.latex(r"\tilde h(r_k)=\min(h(r_k),\beta),\quad T'(r_k)=\frac{L-1}{N_{tile}}\sum_{j=0}^{k}\tilde h(r_j)\quad (\mathrm{CLAHE\ clip+CDF})")
+        st.latex(r"R_{MSR,i}(x,y)=\sum_{n=1}^{N} w_n\big(\log I_i(x,y)-\log(G_{\sigma_n}*I_i)(x,y)\big)\quad (\mathrm{MSR})")
+        st.latex(r"R_{MSRCR,i}=G\Big(R_{MSR,i}\cdot \beta\big(\log(\alpha I_i)-\log(\sum_j I_j)\big)+b\Big)")
+        st.latex(r"p_w(k)=p_{\max}\left(\frac{p(k)-p_{\min}}{p_{\max}-p_{\min}}\right)^{\alpha},\;\gamma(k)=1-\sum_{j=0}^{k}\frac{p_w(j)}{\sum_m p_w(m)},\;T(k)=\mathrm{round}((L-1)(k/(L-1))^{\gamma(k)})\;(\mathrm{AGC})")
+        st.latex(r"\mathrm{SSIM}(x,y)=\frac{(2\mu_x\mu_y+C_1)(2\sigma_{xy}+C_2)}{(\mu_x^2+\mu_y^2+C_1)(\sigma_x^2+\sigma_y^2+C_2)}")
+        st.markdown("#### Why CLAHE (not homomorphic filtering)?")
+        st.markdown(r"""
+Homomorphic filtering models $f(x,y)=i(x,y)\!\cdot r(x,y)$, takes $\ln$, applies a high-pass in frequency domain, then exponentiates.
+**CLAHE was selected** because it is $O(HW)$ with stable local control (clip limit $\beta$, tile grid), no FFT/halo ringing sensitivity, and maps directly to real-time edge deployment (30–60 FPS target on Jetson Orin Nano-class). HF is a valid alternative but less predictable for this coastal edge pipeline.
 """)
-    st.markdown("#### Credits")
-    st.markdown("PantaiCare Vision prototype, BCM3273 Multimedia Data Processing final project. "
-                "Algorithms: Zuiderveld (1994) CLAHE; Jobson, Rahman & Woodell (1997) MSRCR; Huang, Cheng & Chiu (2013) AGC. "
-                "Litter detector: Shreya Challagulla, `Shreya2911/ai-vision-litter-yolo11` (AGPL-3.0), trained on TACO "
-                "(Proença & Simões, 2020).")
+        st.markdown("#### Coastal edge cases & resilience")
+        st.markdown("""
+- **Handled in demo:** strong sun glare, dark canopy shadows, cloudy low contrast, after-rain puddles/wet sand.
+- **Field risks:** monsoon rain streaks/lens droplets, salt spray/aerosol fouling, wet reflective sand, thermal stress, wind vibration, night/low-light.
+- **Mitigations:** hood + hydrophobic cleaning, auto-exposure/WB checks, thermal watchdog, blur/exposure quality gate, fallback to original frame; RAM-only processing, no raw-frame retention (PDPA 2010 / privacy-by-design).
+- **Limitation:** no dedicated de-rain/defog module in this prototype (modular insertion point before CLAHE).
+""")
+        st.markdown("#### Honest limitations")
+        st.markdown("""
+- Laptop CPU timings are measured proxies; Jetson FPS is a design target/estimate (not measured on device).
+- YOLO model (TACO-trained) mAP50=0.265 on model card; detections are visibility indicators, not ground-truth audit.
+- Small benchmark (20 images) and 14 detection images — exploratory evidence.
+- MSRCR is slow and can wash out bright scenes; CLAHE/AGC/GHE are real-time candidates.
+""")
 
 st.markdown("---")
-st.caption("PantaiCare Vision · Workstream A (Visual Telemetry & Preprocessing) · BCM3273 Multimedia Data Processing · "
-           "Alwani Binti Mohd Kamaruddin (CD24054) · Pilot: Pantai Sepat · Corridors: Teluk Cempedak Esplanade, Kuantan Waterfront, Pusat Bandaraya Kuantan")
+st.caption("PantaiCare Kuantan · BCM3273 Multimedia Data Processing · Workstream A (Visual Telemetry & Preprocessing) · Alwani Binti Mohd Kamaruddin (CD24054) · Ts. Aziman Bin Abdullah · Pilot: Pantai Sepat, Kuantan, Pahang")
