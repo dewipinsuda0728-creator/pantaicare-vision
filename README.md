@@ -1,6 +1,6 @@
-# PantaiCare Vision (Streamlit Cloud deploy)
+# PantaiCare Kuantan (Streamlit Cloud deploy)
 
-This folder is a **deploy-ready slim copy** of the PantaiCare Vision project. It contains only what the Streamlit prototype needs:
+This folder is a **deploy-ready slim copy** of the PantaiCare Kuantan project. It contains only what the Streamlit prototype needs:
 
 - `03_Implementation/web_app/app.py` — Streamlit app (main file)
 - `03_Implementation/Supporting_Scripts/enhancement.py`, `metrics.py` — algorithms
@@ -29,7 +29,7 @@ Or with Git (if installed):
 ```bash
 git init
 git add .
-git commit -m "PantaiCare Vision Streamlit app"
+git commit -m "PantaiCare Kuantan Streamlit app"
 git branch -M main
 git remote add origin https://github.com/<YOUR-USERNAME>/pantaicare-vision.git
 git push -u origin main
@@ -59,3 +59,4 @@ Then open http://localhost:8501.
 - The app runs fully from files in this repo (no external data download at runtime).
 - YOLO detection is optional in the UI; the bundled weights are included.
 - This is a slim deploy copy. The full submission (report, notebook, pitch video, all enhanced/detection outputs) is in the main `PantaiCare_Vision` submission folder/zip.
+
