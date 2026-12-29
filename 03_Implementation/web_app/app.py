@@ -97,6 +97,7 @@ st.markdown("""
   <p>Coastal image enhancement for AI-based beach-litter detection · Workstream A (Visual Telemetry &amp; Preprocessing)</p>
   <span class="pcv-chip">BCM3273 Multimedia Data Processing</span>
   <span class="pcv-chip">Pilot: Pantai Sepat, Kuantan</span>
+  <span class="pcv-chip">Corridors: Teluk Cempedak Esplanade · Kuantan Waterfront · Pusat Bandaraya Kuantan</span>
   <span class="pcv-chip">GHE · CLAHE · MSRCR · AGC</span>
   <span class="pcv-chip">Offline, CPU-only prototype</span>
 </div>
@@ -238,6 +239,7 @@ with st.sidebar:
                               help="YOLO11s fine-tuned on TACO (8 litter classes). Requires the bundled weights and ultralytics.")
     yolo_conf = st.slider("YOLO confidence threshold", 0.05, 0.60, 0.20, 0.05, key="yolo_conf", disabled=not enable_yolo)
     st.caption("All processing runs on this machine. Nothing is uploaded.")
+    st.caption("Privacy-by-design: frames are processed in RAM for inference/enhancement; no raw frame is stored or transmitted by default (PDPA 2010 / Kuantan Smart City governance).")
 
 
 # --------------------------------------------------------------------------- tab 1
@@ -371,6 +373,12 @@ with tabs[1]:
                 "Median ms": sub["median_ms"], "FPS": sub["fps_from_median"],
                 "Working-set Δ MB": sub["working_set_delta_mb"], "Peak MB": sub["peak_wset_mb"],
             }).loc[list(METHODS)].style.format("{:.2f}"), width="stretch")
+            st.info(
+                "**Edge target (Workstream A):** 30–60 FPS at 720p on a Jetson Orin Nano-class device. "
+                "The table above is the measured CPU baseline on this laptop (not a Jetson measurement). "
+                "CLAHE/GHE/AGC are O(HW) per frame and fit the 30–60 FPS budget; MSRCR is the heavy outlier "
+                "because of multi-scale Gaussian surrounds and is better suited to offline/keyframe use."
+            )
         with c2:
             for fig_name in ["fig02_overall_metrics.png", "fig04_runtime_vs_resolution.png"]:
                 p = CHARTS / fig_name
@@ -412,13 +420,40 @@ with tabs[2]:
     st.latex(r"R_{\mathrm{MSRCR},i}=G\Big(R_{\mathrm{MSR},i}\cdot \beta\big(\log(\alpha I_i)-\log(\sum_j I_j)\big)+b\Big)")
     st.latex(r"p_w(k)=p_{\max}\left(\frac{p(k)-p_{\min}}{p_{\max}-p_{\min}}\right)^{\alpha},\quad \gamma(k)=1-\sum_{j=0}^{k}\frac{p_w(j)}{\sum_m p_w(m)},\quad T(k)=\mathrm{round}\left((L-1)\left(\frac{k}{L-1}\right)^{\gamma(k)}\right)")
     st.latex(r"\mathrm{SSIM}(x,y)=\frac{(2\mu_x\mu_y+C_1)(2\sigma_{xy}+C_2)}{(\mu_x^2+\mu_y^2+C_1)(\sigma_x^2+\sigma_y^2+C_2)},\qquad H=-\sum_{k=0}^{255}p(k)\log_2 p(k)")
+
+    st.markdown("#### Why CLAHE (and not homomorphic filtering)?")
+    st.markdown(r"""
+The Workstream A brief allows formulating/benchmarking **CLAHE** or **Frequency-Domain Homomorphic Filtering**.
+This prototype uses **CLAHE** as the primary pipeline and benchmarks it against GHE, MSRCR and AGC.
+
+- **Homomorphic filtering (HF)** models an image as $f(x,y)=i(x,y)\!\cdot r(x,y)$ (illumination $\times$ reflectance), takes $\ln$, applies a high-pass filter in the frequency domain, then exponentiates: $\ln f=\ln i+\ln r \;\Rightarrow\; H(u,v)$ suppresses low-frequency illumination.
+- **Why CLAHE was selected here:** (1) real-time edge cost — CLAHE is $O(HW)$ with small constant (tile histograms + bilinear blend), while HF needs FFT/iFFT per frame; (2) stability — HF is sensitive to cutoff/gain and can produce halos/ringing and colour shifts on coastal scenes; (3) local control — CLAHE’s clip limit $\beta$ and tile grid directly bound over-amplification in glare/shadow regions; (4) deployability — CLAHE maps cleanly to OpenCV/embedded pipelines for a 30–60 FPS target.
+- **Trade-off acknowledged:** HF can be strong for multiplicative illumination separation in controlled settings; CLAHE is the more predictable edge-first choice for Kuantan beach telemetry.
+""")
+
+    st.markdown("#### Edge deployment, complexity & bandwidth (Workstream A)")
+    st.markdown(r"""
+- **Target:** 30–60 FPS at 1280×720 on a Jetson Orin Nano-class edge node (Workstream A design target). Laptop CPU timings shown in this app are a **measured baseline/proxy**, not Jetson measurements.
+- **Complexity (per frame, $N=HW$ pixels):** GHE $O(N + L)$; CLAHE $O(N)$ (fixed tile grid, $L=256$ bins) with bilinear interpolation; AGC $O(N + L)$ (weighted CDF + LUT); MSRCR $O(N \sum k_{\sigma}^2)$ dominated by Gaussian surrounds (the slow outlier).
+- **RAM-only / PDPA posture:** process frames in memory, emit counts/metrics/alerts; do not persist raw frames by default. Follow PDPA 2010 (Malaysia) and privacy-by-design (data minimisation, retention limits, access control).
+- **Bandwidth:** default is event-driven/keyframe metadata + periodic heartbeat; continuous 30 FPS streaming is treated as an upper-bound stress case, not the default field mode.
+""")
+
+    st.markdown("#### Kuantan coastal edge cases & resilience")
+    st.markdown("""
+- **Pilot & corridors (Kuantan Smart City Action Plan 2030):** Pantai Sepat (pilot) with relevance to **Teluk Cempedak Esplanade, Kuantan Waterfront, and Pusat Bandaraya Kuantan** public-beach/corridor monitoring.
+- **Handled in this prototype:** strong tropical sun glare, hard palm/canopy shadows, overcast low-contrast scenes, and after-rain puddle/wet-sand reflections (the four preset conditions).
+- **Operational risks to plan for (field deployment):** monsoon rain streaks and lens droplets, salt-spray/aerosol haze and lens fouling, wet reflective sand, camera thermal stress, wind vibration, and night/low-light shifts. Mitigations: lens hood + hydrophobic cleaning schedule, periodic auto-exposure/white-balance check, thermal watchdog, blur/exposure quality gate before inference, and fallback to original frame when enhancement degrades SSIM/colour beyond thresholds.
+- **Current limitation:** no dedicated rain-streak removal / dehazing model in this prototype; those are next-step modules (the pipeline is modular so a de-rain/defog block can be inserted before CLAHE).
+""")
+
     st.markdown("#### Honest limitations")
     st.markdown("""
-- Benchmarks were measured on a laptop CPU (AMD Ryzen 7 7435HS, 16 threads), **not** on a Jetson Orin Nano; edge numbers in the report are complexity-based estimates, not measurements.
+- Benchmarks were measured on a laptop CPU (AMD Ryzen 7 7435HS, 16 threads), **not** on a Jetson Orin Nano; edge FPS figures are target/complexity-based estimates, not device measurements.
 - The YOLO detector (`yolo_taco_v2_s640.pt`, YOLO11s fine-tuned on TACO) reports mAP50 = 0.265 on its own test split and misses many small items; counts are an indicator of litter visibility, not a ground-truth clean-up audit.
 - The 20-image benchmark is small (5 images × 4 conditions), so statistical tests are exploratory.
 - MSRCR with its published colour-restoration constants over-brightens sunlit scenes and is ~30× slower than CLAHE at 1280 × 720.
-- Dataset photos are openly licensed stand-ins (Wikimedia Commons) because no Pantai Sepat field imagery was available; provenance is in `02_Dataset/dataset_manifest.csv`.
+- Dataset photos are openly licensed stand-ins (Wikimedia Commons / public sources) because no Pantai Sepat field imagery was available; provenance is in `02_Dataset/dataset_manifest.csv`.
 """)
     st.markdown("#### Credits")
     st.markdown("PantaiCare Vision prototype, BCM3273 Multimedia Data Processing final project. "
@@ -428,4 +463,4 @@ with tabs[2]:
 
 st.markdown("---")
 st.caption("PantaiCare Vision · Workstream A (Visual Telemetry & Preprocessing) · BCM3273 Multimedia Data Processing · "
-           "Alwani Binti Mohd Kamaruddin (CD24054) · Pantai Sepat, Kuantan, Pahang")
+           "Alwani Binti Mohd Kamaruddin (CD24054) · Pilot: Pantai Sepat · Corridors: Teluk Cempedak Esplanade, Kuantan Waterfront, Pusat Bandaraya Kuantan")
